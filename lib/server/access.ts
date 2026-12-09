@@ -47,6 +47,8 @@ export interface ClassAccess {
   className: string
   schoolId: string
   schoolActive: boolean
+  /** the school uses teacher PINs (feature_pin_management) */
+  pinManaged: boolean
   role: 'admin' | 'class' | 'teacher'
   /** Name recorded in audit logs. Never a PIN. */
   actor: string
@@ -88,8 +90,9 @@ export async function getClassAccess(classId: string): Promise<ClassAccess | nul
     className: cls.name as string,
     schoolId,
     schoolActive: school?.is_active !== false,
+    pinManaged: school?.feature_pin_management === true,
   }
-  const pinManaged = school?.feature_pin_management === true
+  const pinManaged = base.pinManaged
   const id = await getIdentity()
 
   if (id.adminSchoolId === schoolId) {

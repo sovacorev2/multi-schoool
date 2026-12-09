@@ -7,6 +7,8 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { getServerIdentity } from '@/app/actions/auth'
+import { getClassAccess } from '@/lib/server/access'
+import { mayEnterNationalExam } from '@/lib/national-exam-access'
 import {
   NATIONAL_EXAMS,
   examForClassName,
@@ -80,29 +82,38 @@ interface Access {
  * document per learner, entered by the class teacher or exams office.
  */
 async function checkAccess(schoolId: string, classId: string): Promise<Access> {
-  const id = await getServerIdentity()
-  if (id.adminSchoolId === schoolId) return { allowed: true, enteredBy: 'School admin' }
-
-  if (id.classLogin?.classId === classId && (id.classLogin.schoolId === null || id.classLogin.schoolId === schoolId)) {
-    return { allowed: true, enteredBy: 'Class teacher (class login)' }
+  // The same login rules as marks entry, including the school's PIN setting
+  // (see lib/national-exam-access.ts).
+  const access = await getClassAccess(classId)
+  if (!access || access.schoolId !== schoolId) {
+    return { allowed: false, enteredBy: '', reason: 'Your login has expired. Please log in again.' }
   }
+  if (access.role === 'admin') return { allowed: true, enteredBy: 'School admin' }
 
-  if (id.pinTeacher?.schoolId === schoolId) {
+  let isClassTeacher = false
+  if (access.teacherId) {
     const supabase = await createClient()
     const { data } = await supabase
       .from('teacher_assignments')
       .select('id')
-      .eq('user_id', id.pinTeacher.teacherId)
+      .eq('user_id', access.teacherId)
       .eq('class_id', classId)
       .eq('school_id', schoolId)
       .eq('is_active', true)
       .is('subject_id', null)
       .limit(1)
-    if (data && data.length > 0) return { allowed: true, enteredBy: id.pinTeacher.name }
-    return { allowed: false, enteredBy: '', reason: 'Only the class teacher or the school admin can enter national exam results for this class.' }
+    isClassTeacher = !!data && data.length > 0
   }
-
-  return { allowed: false, enteredBy: '', reason: 'Your login has expired. Please log in again.' }
+  if (!mayEnterNationalExam({ role: access.role, pinManaged: access.pinManaged, isClassTeacher })) {
+    return {
+      allowed: false,
+      enteredBy: '',
+      reason: access.pinManaged && access.role === 'class'
+        ? 'Log in with your own teacher PIN. Only the class teacher or the school admin can enter national exam results for this class.'
+        : 'Only the class teacher or the school admin can enter national exam results for this class.',
+    }
+  }
+  return { allowed: true, enteredBy: access.actor }
 }
 
 async function loadClass(schoolId: string, classId: string) {
