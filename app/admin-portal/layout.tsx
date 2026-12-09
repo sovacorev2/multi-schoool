@@ -13,18 +13,19 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Shield, Eye, EyeOff, Settings, Clock, ArrowLeft,
-  GraduationCap, Users, Lock, LogOut, CalendarClock, FolderOpen,
+  GraduationCap, Users, Lock, LogOut, CalendarClock, FolderOpen, Award,
 } from 'lucide-react'
 import { AdminPWARegistration } from '@/components/admin-pwa-registration'
 import { SchoolLockedScreen } from '@/components/school-locked-screen'
 import { AdminSchoolProvider, useAdminSchool } from './_shared/AdminSchoolContext'
 import { SCHOOL_SELECT_FIELDS, type School } from './_shared/types'
 import { sessionAuthKey } from './_shared/utils'
-import { verifyAdminPassword } from '@/app/actions/auth'
+import { verifyAdminPassword, checkAdminAuth } from '@/app/actions/auth'
 
 const BASE_NAV_ITEMS = [
   { href: '/admin-portal', label: 'Overview', icon: Clock, exact: true },
   { href: '/admin-portal/classes-exams', label: 'Classes & Exams', icon: GraduationCap },
+  { href: '/admin-portal/national-exams', label: 'National Exams', icon: Award },
   { href: '/admin-portal/teachers', label: 'Teachers', icon: Users },
   { href: '/admin-portal/access', label: 'Access & Passwords', icon: Lock },
   { href: '/admin-portal/settings', label: 'Settings & Reports', icon: Settings },
@@ -112,6 +113,17 @@ function AdminPortalShell({ children }: { children: React.ReactNode }) {
 
     let cancelled = false
     ;(async () => {
+      // The sessionStorage flag alone is just a browser hint. Only restore if
+      // the server still holds a valid signed admin login for THIS school;
+      // otherwise ask for the password (e.g. after the 8-hour expiry, or the
+      // first visit after login cookies became signed).
+      const stillValid = await checkAdminAuth(currentSchool.id)
+      if (cancelled) return
+      if (!stillValid) {
+        sessionStorage.removeItem(sessionAuthKey(currentSchool.code))
+        setIsRestoringSession(false)
+        return
+      }
       const supabase = createClient()
       const { data: schoolData } = await supabase
         .from('schools')

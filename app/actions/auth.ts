@@ -2,6 +2,28 @@
 
 import { createClient } from "@/lib/supabase/server"
 import { cookies } from "next/headers"
+import { createSignedValue, readSignedValue, COOKIE_OPTIONS, type AuthPayload } from "@/lib/auth-cookies"
+
+const ADMIN_COOKIE = "admin_auth"
+const CLASS_COOKIE = "teacher_auth"
+const PIN_TEACHER_COOKIE = "teacher_pin_auth"
+const LOGIN_NOT_CONFIGURED = "Login is not configured on the server. Contact support."
+
+/** Sets a signed login cookie. Returns false (and sets nothing) if the
+ * server has no signing secret, so callers fail closed instead of issuing a
+ * forgeable cookie. See lib/auth-cookies.ts. */
+async function setAuthCookie(name: string, payload: AuthPayload): Promise<boolean> {
+  const value = createSignedValue(payload)
+  if (!value) return false
+  const cookieStore = await cookies()
+  cookieStore.set(name, value, COOKIE_OPTIONS)
+  return true
+}
+
+async function readAuthCookie(name: string): Promise<AuthPayload | null> {
+  const cookieStore = await cookies()
+  return readSignedValue(cookieStore.get(name)?.value)
+}
 
 // Simple hash function for passwords (for demo - in production use bcrypt)
 function simpleHash(password: string): string {
@@ -56,26 +78,18 @@ export async function verifyAdminPassword(password: string, schoolId?: string): 
       .select("school_id, admin_password")
     const match = data?.find(s => s.admin_password && s.admin_password === password)
     if (match) {
-      const cookieStore = await cookies()
-      cookieStore.set("admin_auth", JSON.stringify({ authenticated: true, role: "admin" }), {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        maxAge: 60 * 60 * 8,
-      })
+      if (!(await setAuthCookie(ADMIN_COOKIE, { role: "admin", schoolId: match.school_id }))) {
+        return { success: false, error: LOGIN_NOT_CONFIGURED }
+      }
       return { success: true }
     }
     return { success: false, error: "Incorrect admin password" }
   }
 
   if (adminPassword && password === adminPassword) {
-    const cookieStore = await cookies()
-    cookieStore.set("admin_auth", JSON.stringify({ authenticated: true, role: "admin" }), {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge: 60 * 60 * 8,
-    })
+    if (!(await setAuthCookie(ADMIN_COOKIE, { role: "admin", schoolId }))) {
+      return { success: false, error: LOGIN_NOT_CONFIGURED }
+    }
     return { success: true }
   }
   return { success: false, error: "Incorrect admin password" }
@@ -125,14 +139,10 @@ export async function verifyTeacherPassword(classId: string, password: string): 
     
     const teacherId = teacher?.id || classId
     console.log('[v0] Password verified. Teacher ID:', teacherId, 'Class:', classId)
-    
-    const cookieStore = await cookies()
-    cookieStore.set("teacher_auth", JSON.stringify({ classId, authenticated: true }), {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge: 60 * 60 * 8, // 8 hours
-    })
+
+    if (!(await setAuthCookie(CLASS_COOKIE, { role: "class", classId, schoolId: classData.school_id ?? null }))) {
+      return { success: false, error: LOGIN_NOT_CONFIGURED }
+    }
     return { success: true, teacher_id: teacherId, pinEnabled }
   }
   
@@ -148,14 +158,10 @@ export async function verifyTeacherPassword(classId: string, password: string): 
     
     const teacherId = teacher?.id || classId
     console.log('[v0] Hashed password verified. Teacher ID:', teacherId, 'Class:', classId)
-    
-    const cookieStore = await cookies()
-    cookieStore.set("teacher_auth", JSON.stringify({ classId, authenticated: true }), {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge: 60 * 60 * 8,
-    })
+
+    if (!(await setAuthCookie(CLASS_COOKIE, { role: "class", classId, schoolId: classData.school_id ?? null }))) {
+      return { success: false, error: LOGIN_NOT_CONFIGURED }
+    }
     return { success: true, teacher_id: teacherId, pinEnabled }
   }
   
@@ -262,6 +268,14 @@ export async function teacherPinLogin(
   const classNameById = new Map((classes || []).map(c => [c.id, c.name]))
   const subjectNameById = new Map((subjects || []).map(s => [s.id, s.name]))
 
+  // Server-verifiable record of this PIN login. Until now a PIN login left
+  // nothing the server could check (only localStorage), so no server action
+  // could tell a real PIN teacher apart from anyone else.
+  const teacherName = `${teacher.first_name || ''} ${teacher.last_name || ''}`.trim() || 'Teacher'
+  if (!(await setAuthCookie(PIN_TEACHER_COOKIE, { role: "teacher", teacherId: teacher.id, schoolId, name: teacherName }))) {
+    return { success: false, error: LOGIN_NOT_CONFIGURED }
+  }
+
   return {
     success: true,
     teacher: {
@@ -342,7 +356,7 @@ export async function createTeacherAccount(
  * for anon in general. Returns a school_id-scoped map so a page can't
  * accidentally pull another school's PINs. */
 export async function getTeacherPinsForSchool(schoolId: string): Promise<Record<string, string>> {
-  if (!(await checkAdminAuth())) return {}
+  if (!(await checkAdminAuth(schoolId))) return {}
   const supabase = await createClient()
   const { data } = await supabase
     .from('teacher_accounts')
@@ -357,7 +371,7 @@ export async function getTeacherPinsForSchool(schoolId: string): Promise<Record<
  * legitimately shows each class's current password in a table, gated by the
  * same admin_auth cookie the rest of the admin portal requires. */
 export async function getClassPasswordsForSchool(schoolId: string): Promise<Record<string, string | null>> {
-  if (!(await checkAdminAuth())) return {}
+  if (!(await checkAdminAuth(schoolId))) return {}
   const supabase = await createClient()
   const { data } = await supabase
     .from('classes')
@@ -385,8 +399,12 @@ export async function setupTeacherPassword(classId: string, password: string, co
     .select("password, teacher_name, school_id")
     .eq("id", classId)
     .single()
-  
-  if (classData?.password) {
+
+  if (!classData) {
+    return { success: false, error: "Class not found" }
+  }
+
+  if (classData.password) {
     return { success: false, error: "Password already set. Contact admin to reset." }
   }
   
@@ -412,53 +430,59 @@ export async function setupTeacherPassword(classId: string, password: string, co
   const teacherId = teacher?.id || classId
   
   // Set auth cookie
-  const cookieStore = await cookies()
-  cookieStore.set("teacher_auth", JSON.stringify({ classId, authenticated: true }), {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    maxAge: 60 * 60 * 8,
-  })
-  
+  if (!(await setAuthCookie(CLASS_COOKIE, { role: "class", classId, schoolId: classData?.school_id ?? null }))) {
+    return { success: false, error: LOGIN_NOT_CONFIGURED }
+  }
+
   return { success: true, teacher_id: teacherId }
 }
 
 export async function checkTeacherAuth(classId: string): Promise<boolean> {
-  const cookieStore = await cookies()
-  const authCookie = cookieStore.get("teacher_auth")
-  
-  if (!authCookie) return false
-  
-  try {
-    const auth = JSON.parse(authCookie.value)
-    return auth.classId === classId && auth.authenticated === true
-  } catch {
-    return false
-  }
+  const auth = await readAuthCookie(CLASS_COOKIE)
+  return auth?.role === "class" && auth.classId === classId
 }
 
-export async function checkAdminAuth(): Promise<boolean> {
-  const cookieStore = await cookies()
-  const authCookie = cookieStore.get("admin_auth")
-  
-  if (!authCookie) return false
-  
-  try {
-    const auth = JSON.parse(authCookie.value)
-    return auth.authenticated === true && auth.role === "admin"
-  } catch {
-    return false
+/** True if the request carries a valid (signed, unexpired) admin login. When
+ * schoolId is given, the login must also be for THAT school: an admin of one
+ * school must not be able to act on another school's data. */
+export async function checkAdminAuth(schoolId?: string): Promise<boolean> {
+  const auth = await readAuthCookie(ADMIN_COOKIE)
+  if (auth?.role !== "admin") return false
+  if (schoolId !== undefined) return !!auth.schoolId && auth.schoolId === schoolId
+  return true
+}
+
+/** Server-side view of who is logged in, for server actions that authorize
+ * per school/class. Every field comes from a signed cookie, never from
+ * anything the browser can simply assert. */
+export interface ServerIdentity {
+  adminSchoolId: string | null
+  classLogin: { classId: string; schoolId: string | null } | null
+  pinTeacher: { teacherId: string; schoolId: string; name: string } | null
+}
+
+export async function getServerIdentity(): Promise<ServerIdentity> {
+  const [admin, cls, pin] = await Promise.all([
+    readAuthCookie(ADMIN_COOKIE),
+    readAuthCookie(CLASS_COOKIE),
+    readAuthCookie(PIN_TEACHER_COOKIE),
+  ])
+  return {
+    adminSchoolId: admin?.role === "admin" ? admin.schoolId : null,
+    classLogin: cls?.role === "class" ? { classId: cls.classId, schoolId: cls.schoolId } : null,
+    pinTeacher: pin?.role === "teacher" ? { teacherId: pin.teacherId, schoolId: pin.schoolId, name: pin.name } : null,
   }
 }
 
 export async function logoutTeacher(): Promise<void> {
   const cookieStore = await cookies()
-  cookieStore.delete("teacher_auth")
+  cookieStore.delete(CLASS_COOKIE)
+  cookieStore.delete(PIN_TEACHER_COOKIE)
 }
 
 export async function logoutAdmin(): Promise<void> {
   const cookieStore = await cookies()
-  cookieStore.delete("admin_auth")
+  cookieStore.delete(ADMIN_COOKIE)
 }
 
 export async function changeAdminPassword(currentPassword: string, newPassword: string, schoolId?: string): Promise<{ success: boolean; error?: string }> {
@@ -533,7 +557,7 @@ export async function createSchoolCredentials(schoolId: string, adminPassword: s
  * same admin_auth cookie the portal itself requires (checkAdminAuth),
  * unlike setSchoolAdminPassword above which is super-admin only. */
 export async function updateAdminPasswordForCurrentSchool(schoolId: string, newPassword: string): Promise<{ success: boolean; error?: string }> {
-  if (!(await checkAdminAuth())) {
+  if (!(await checkAdminAuth(schoolId))) {
     return { success: false, error: "Not authorized" }
   }
   if (newPassword.length < 4) {
@@ -565,26 +589,15 @@ export async function verifySuperAdminPassword(password: string): Promise<{ succ
   if (password !== expected) {
     return { success: false, error: "Invalid password" }
   }
-  const cookieStore = await cookies()
-  cookieStore.set(SUPER_ADMIN_COOKIE, JSON.stringify({ authenticated: true, role: "super_admin" }), {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    maxAge: 60 * 60 * 8,
-  })
+  if (!(await setAuthCookie(SUPER_ADMIN_COOKIE, { role: "super_admin" }))) {
+    return { success: false, error: LOGIN_NOT_CONFIGURED }
+  }
   return { success: true }
 }
 
 export async function checkSuperAdminAuth(): Promise<boolean> {
-  const cookieStore = await cookies()
-  const authCookie = cookieStore.get(SUPER_ADMIN_COOKIE)
-  if (!authCookie) return false
-  try {
-    const auth = JSON.parse(authCookie.value)
-    return auth.authenticated === true && auth.role === "super_admin"
-  } catch {
-    return false
-  }
+  const auth = await readAuthCookie(SUPER_ADMIN_COOKIE)
+  return auth?.role === "super_admin"
 }
 
 export async function logoutSuperAdmin(): Promise<void> {
@@ -620,7 +633,17 @@ export async function getPaymentHistory(schoolId: string): Promise<PaymentHistor
 
 export async function resetClassPassword(classId: string): Promise<{ success: boolean; error?: string }> {
   const supabase = await createClient()
-  
+
+  // Previously unauthenticated: anyone could clear any class's password and
+  // then claim the class via setupTeacherPassword (which accepts a new
+  // password for any class that has none). Now only that school's admin, or
+  // a super admin, may reset it.
+  const { data: cls } = await supabase.from("classes").select("school_id").eq("id", classId).single()
+  if (!cls) return { success: false, error: "Class not found" }
+  if (!(await checkAdminAuth(cls.school_id)) && !(await checkSuperAdminAuth())) {
+    return { success: false, error: "Not authorized. Please log in as the school admin again." }
+  }
+
   const { error } = await supabase
     .from("classes")
     .update({ password: null })

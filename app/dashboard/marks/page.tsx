@@ -34,7 +34,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { ClipboardList, Plus, Save, AlertCircle, Lock, Unlock, Clock, Check, Loader2, CloudUpload } from "lucide-react";
+import { ClipboardList, Plus, Save, AlertCircle, Lock, Unlock, Clock, Check, Loader2 } from "lucide-react";
 import type { ExamType, Subject, Learner, Mark } from "@/lib/types";
 import { getStoredTeacherId } from "@/lib/teacher-permissions";
 

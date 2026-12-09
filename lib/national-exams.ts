@@ -1,0 +1,242 @@
+// KNEC national assessments (KJSEA for Grade 9, KPSEA for Grade 6).
+//
+// These results are NOT raw marks. KNEC reports each learning area as a
+// performance level:
+//   KJSEA: 8 levels, EE1 (8 points) down to BE2 (1 point)
+//   KPSEA: 4 levels, EE (4) / ME (3) / AE (2) / BE (1)
+// They are stored as points in their own tables (national_exam_*) and never
+// pass through the 0-100 mark grading in lib/grading-utils.ts, which would
+// read "7 points" as 7% and grade it BE2.
+//
+// Pure functions only (no database, no React) so they can be unit tested.
+
+export type NationalExamCode = 'KJSEA' | 'KPSEA'
+
+export interface PerformanceLevel {
+  level: string
+  points: number
+  label: string
+}
+
+export interface LearningArea {
+  code: string
+  name: string
+}
+
+export interface NationalExamDefinition {
+  code: NationalExamCode
+  name: string
+  grade: number
+  maxPoints: number
+  levels: PerformanceLevel[] // highest first
+  learningAreas: LearningArea[]
+}
+
+const KJSEA_LEVELS: PerformanceLevel[] = [
+  { level: 'EE1', points: 8, label: 'Exceptional' },
+  { level: 'EE2', points: 7, label: 'Very Good' },
+  { level: 'ME1', points: 6, label: 'Good' },
+  { level: 'ME2', points: 5, label: 'Fair' },
+  { level: 'AE1', points: 4, label: 'Needs Improvement' },
+  { level: 'AE2', points: 3, label: 'Below Average' },
+  { level: 'BE1', points: 2, label: 'Well Below Average' },
+  { level: 'BE2', points: 1, label: 'Minimal' },
+]
+
+const KPSEA_LEVELS: PerformanceLevel[] = [
+  { level: 'EE', points: 4, label: 'Exceeding Expectations' },
+  { level: 'ME', points: 3, label: 'Meeting Expectations' },
+  { level: 'AE', points: 2, label: 'Approaching Expectations' },
+  { level: 'BE', points: 1, label: 'Below Expectations' },
+]
+
+// Learning-area codes are stored in the database, so never rename an
+// existing code; add new ones instead. Names are display-only.
+export const NATIONAL_EXAMS: Record<NationalExamCode, NationalExamDefinition> = {
+  KJSEA: {
+    code: 'KJSEA',
+    name: 'Kenya Junior School Education Assessment',
+    grade: 9,
+    maxPoints: 8,
+    levels: KJSEA_LEVELS,
+    learningAreas: [
+      { code: 'ENG', name: 'English' },
+      { code: 'KIS', name: 'Kiswahili / KSL' },
+      { code: 'MAT', name: 'Mathematics' },
+      { code: 'ISC', name: 'Integrated Science' },
+      { code: 'SST', name: 'Social Studies' },
+      { code: 'REL', name: 'Religious Education' },
+      { code: 'PTS', name: 'Pre-Technical Studies' },
+      { code: 'AGN', name: 'Agriculture & Nutrition' },
+      { code: 'CAS', name: 'Creative Arts & Sports' },
+    ],
+  },
+  KPSEA: {
+    code: 'KPSEA',
+    name: 'Kenya Primary School Education Assessment',
+    grade: 6,
+    maxPoints: 4,
+    levels: KPSEA_LEVELS,
+    learningAreas: [
+      { code: 'ENG', name: 'English' },
+      { code: 'KIS', name: 'Kiswahili / KSL' },
+      { code: 'MAT', name: 'Mathematics' },
+      { code: 'ISC', name: 'Integrated Science' },
+      { code: 'CSS', name: 'Creative Arts & Social Studies' },
+    ],
+  },
+}
+
+export const NATIONAL_EXAM_CODES = Object.keys(NATIONAL_EXAMS) as NationalExamCode[]
+
+export function isNationalExamCode(value: unknown): value is NationalExamCode {
+  return typeof value === 'string' && (NATIONAL_EXAM_CODES as string[]).includes(value)
+}
+
+export function isValidLearningArea(exam: NationalExamCode, areaCode: string): boolean {
+  return NATIONAL_EXAMS[exam].learningAreas.some((a) => a.code === areaCode)
+}
+
+/** Points to level, e.g. KJSEA 7 -> EE2. Null for anything out of range. */
+export function levelForPoints(exam: NationalExamCode, points: number | null | undefined): PerformanceLevel | null {
+  if (points === null || points === undefined || !Number.isInteger(points)) return null
+  return NATIONAL_EXAMS[exam].levels.find((l) => l.points === points) ?? null
+}
+
+export type ParsedEntry = { ok: true; points: number | null } | { ok: false; error: string }
+
+/**
+ * Parses what a teacher types into a cell. Accepts either the points
+ * ("7") or the level printed on the KNEC result slip ("EE2", "ee2"). An
+ * empty cell means "no result" (clears it). Anything else is rejected with a
+ * message, never silently clamped, because a wrong national result is worse
+ * than a blank one.
+ */
+export function parseEntry(exam: NationalExamCode, raw: string): ParsedEntry {
+  const value = raw.trim().toUpperCase()
+  if (value === '') return { ok: true, points: null }
+
+  const def = NATIONAL_EXAMS[exam]
+  const byLevel = def.levels.find((l) => l.level === value)
+  if (byLevel) return { ok: true, points: byLevel.points }
+
+  if (/^\d+$/.test(value)) {
+    const n = Number(value)
+    if (n >= 1 && n <= def.maxPoints) return { ok: true, points: n }
+  }
+
+  const levelNames = def.levels.map((l) => l.level).join(', ')
+  return { ok: false, error: `Enter 1 to ${def.maxPoints} or a level (${levelNames})` }
+}
+
+export interface LearnerSummary {
+  totalPoints: number
+  areasEntered: number
+  maxTotal: number
+  meanPoints: number | null
+  overallLevel: PerformanceLevel | null
+  complete: boolean
+}
+
+/**
+ * Totals for one learner. The overall level is the level of the mean points
+ * rounded to the nearest whole point (e.g. KJSEA mean 6.44 -> 6 -> ME1). It
+ * is a school-side summary for analysis, not a KNEC-issued grade.
+ */
+export function summarizeLearner(
+  exam: NationalExamCode,
+  pointsByArea: Record<string, number | null | undefined>
+): LearnerSummary {
+  const def = NATIONAL_EXAMS[exam]
+  let total = 0
+  let entered = 0
+  for (const area of def.learningAreas) {
+    const p = pointsByArea[area.code]
+    if (typeof p === 'number' && levelForPoints(exam, p)) {
+      total += p
+      entered += 1
+    }
+  }
+  const mean = entered > 0 ? total / entered : null
+  return {
+    totalPoints: total,
+    areasEntered: entered,
+    maxTotal: def.learningAreas.length * def.maxPoints,
+    meanPoints: mean === null ? null : Math.round(mean * 100) / 100,
+    overallLevel: mean === null ? null : levelForPoints(exam, Math.round(mean)),
+    complete: entered === def.learningAreas.length,
+  }
+}
+
+/**
+ * Standard competition ranking by total points (1, 2, 2, 4). Learners with
+ * no results at all get no position. Ties keep the same position.
+ */
+export function rankByTotal<T extends { id: string; totalPoints: number; areasEntered: number }>(
+  rows: T[]
+): Map<string, number> {
+  const ranked = rows.filter((r) => r.areasEntered > 0).sort((a, b) => b.totalPoints - a.totalPoints)
+  const positions = new Map<string, number>()
+  ranked.forEach((row, index) => {
+    const prev = ranked[index - 1]
+    positions.set(row.id, prev && prev.totalPoints === row.totalPoints ? positions.get(prev.id)! : index + 1)
+  })
+  return positions
+}
+
+export interface AreaAnalysis {
+  code: string
+  name: string
+  entered: number
+  meanPoints: number | null
+  meanLevel: PerformanceLevel | null
+  levelCounts: Record<string, number>
+}
+
+/** Per-learning-area mean and how many learners got each level. */
+export function analyzeAreas(
+  exam: NationalExamCode,
+  learners: Array<Record<string, number | null | undefined>>
+): AreaAnalysis[] {
+  const def = NATIONAL_EXAMS[exam]
+  return def.learningAreas.map((area) => {
+    const levelCounts: Record<string, number> = Object.fromEntries(def.levels.map((l) => [l.level, 0]))
+    let sum = 0
+    let n = 0
+    for (const points of learners) {
+      const p = points[area.code]
+      const level = typeof p === 'number' ? levelForPoints(exam, p) : null
+      if (level) {
+        levelCounts[level.level] += 1
+        sum += level.points
+        n += 1
+      }
+    }
+    const mean = n > 0 ? sum / n : null
+    return {
+      code: area.code,
+      name: area.name,
+      entered: n,
+      meanPoints: mean === null ? null : Math.round(mean * 100) / 100,
+      meanLevel: mean === null ? null : levelForPoints(exam, Math.round(mean)),
+      levelCounts,
+    }
+  })
+}
+
+/**
+ * Which grade a class belongs to, from its free-text name ("Grade 9",
+ * "Grade 9 East", "GRD9", "grade9 B"). Null if it is not a numbered grade.
+ * "Grade 10" must not be read as grade 1, so the number is matched whole.
+ */
+export function gradeNumberFromClassName(className: string): number | null {
+  const m = className.trim().match(/^(?:grade|grd|g)\s*-?\s*(\d{1,2})(?!\d)/i)
+  return m ? Number(m[1]) : null
+}
+
+/** The national exam a class sits, if any (Grade 9 -> KJSEA, Grade 6 -> KPSEA). */
+export function examForClassName(className: string): NationalExamCode | null {
+  const grade = gradeNumberFromClassName(className)
+  if (grade === null) return null
+  return NATIONAL_EXAM_CODES.find((code) => NATIONAL_EXAMS[code].grade === grade) ?? null
+}

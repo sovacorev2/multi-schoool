@@ -5,6 +5,7 @@ export const dynamic = 'force-dynamic'
 import { useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { getTeacherAssignedClasses } from '@/app/actions/teacher-access'
+import { logoutTeacher } from '@/app/actions/auth'
 import { useClass } from '@/lib/class-context'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
@@ -137,6 +138,8 @@ export default function TeacherDashboard() {
     localStorage.removeItem('teacher_authenticated')
     localStorage.removeItem('teacher_id')
     localStorage.removeItem('class_id')
+    // Also end the server-side (cookie) login, not just the browser copy.
+    logoutTeacher().catch((err) => console.error('[logout] Failed to clear server login:', err))
     // Back to this specific school's own main portal, not the generic
     // cross-school picker (which lists every school's login options,
     // including unrelated test schools) - falls back to the picker only if

@@ -1,0 +1,347 @@
+'use server'
+
+// KJSEA / KPSEA results: every read and write goes through here, using the
+// service-role client, after checking a SIGNED login (lib/auth-cookies.ts)
+// for the right school and class. The browser has no access to the
+// national_exam_* tables at all (scripts/025).
+
+import { createClient } from '@/lib/supabase/server'
+import { getServerIdentity } from '@/app/actions/auth'
+import {
+  NATIONAL_EXAMS,
+  examForClassName,
+  isNationalExamCode,
+  isValidLearningArea,
+  type NationalExamCode,
+} from '@/lib/national-exams'
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const MAX_ENTRIES_PER_SAVE = 3000
+const MAX_ASSESSMENT_NUMBER_LENGTH = 40
+
+type Fail = { ok: false; error: string }
+
+export interface SheetLearner {
+  /** learner id, or "candidate:<id>" for a learner whose record was deleted */
+  id: string
+  name: string
+  admissionNumber: string | null
+  /** false once the learner has moved out of this class (e.g. promoted) */
+  inClass: boolean
+  editable: boolean
+  assessmentNumber: string | null
+  points: Record<string, number>
+}
+
+export interface NationalExamSheet {
+  ok: true
+  schoolName: string
+  className: string
+  exam: NationalExamCode
+  year: number
+  canEdit: boolean
+  lastUpdatedBy: string | null
+  lastUpdatedAt: string | null
+  learners: SheetLearner[]
+}
+
+export interface NationalExamClassSummary {
+  classId: string
+  className: string
+  exam: NationalExamCode
+  learnersInClass: number
+  candidatesWithResults: number
+}
+
+export interface EntryInput {
+  learnerId: string
+  subjectCode?: string
+  points?: number | null
+  assessmentNumber?: string | null
+}
+
+function validYear(year: unknown): year is number {
+  const max = new Date().getFullYear() + 1
+  return typeof year === 'number' && Number.isInteger(year) && year >= 2022 && year <= max
+}
+
+interface Access {
+  allowed: boolean
+  enteredBy: string
+  reason?: string
+}
+
+/**
+ * Who may see/enter national results for a class:
+ *  - that school's admin
+ *  - a teacher logged into that class with the class password
+ *  - a PIN teacher who is the CLASS teacher (assignment with no subject)
+ * Subject teachers are deliberately excluded: a KNEC result slip is one
+ * document per learner, entered by the class teacher or exams office.
+ */
+async function checkAccess(schoolId: string, classId: string): Promise<Access> {
+  const id = await getServerIdentity()
+  if (id.adminSchoolId === schoolId) return { allowed: true, enteredBy: 'School admin' }
+
+  if (id.classLogin?.classId === classId && (id.classLogin.schoolId === null || id.classLogin.schoolId === schoolId)) {
+    return { allowed: true, enteredBy: 'Class teacher (class login)' }
+  }
+
+  if (id.pinTeacher?.schoolId === schoolId) {
+    const supabase = await createClient()
+    const { data } = await supabase
+      .from('teacher_assignments')
+      .select('id')
+      .eq('user_id', id.pinTeacher.teacherId)
+      .eq('class_id', classId)
+      .eq('school_id', schoolId)
+      .eq('is_active', true)
+      .is('subject_id', null)
+      .limit(1)
+    if (data && data.length > 0) return { allowed: true, enteredBy: id.pinTeacher.name }
+    return { allowed: false, enteredBy: '', reason: 'Only the class teacher or the school admin can enter national exam results for this class.' }
+  }
+
+  return { allowed: false, enteredBy: '', reason: 'Your login has expired. Please log in again.' }
+}
+
+async function loadClass(schoolId: string, classId: string) {
+  const supabase = await createClient()
+  const { data } = await supabase
+    .from('classes')
+    .select('id, name, school_id, schools:school_id ( name, is_active )')
+    .eq('id', classId)
+    .eq('school_id', schoolId)
+    .maybeSingle()
+  if (!data) return null
+  const school = (Array.isArray(data.schools) ? data.schools[0] : data.schools) as { name: string; is_active: boolean | null } | null
+  return { id: data.id as string, name: data.name as string, schoolName: school?.name ?? '', schoolActive: school?.is_active !== false }
+}
+
+/** Classes in the school that sit a national exam, with entry progress. Admin only. */
+export async function listNationalExamClasses(
+  schoolId: string,
+  year: number
+): Promise<{ ok: true; classes: NationalExamClassSummary[] } | Fail> {
+  if (!UUID_RE.test(schoolId) || !validYear(year)) return { ok: false, error: 'Invalid request' }
+  const id = await getServerIdentity()
+  if (id.adminSchoolId !== schoolId) return { ok: false, error: 'Please log in as the school admin again.' }
+
+  const supabase = await createClient()
+  const { data: classes, error } = await supabase
+    .from('classes')
+    .select('id, name, display_order')
+    .eq('school_id', schoolId)
+    .order('display_order')
+  if (error) return { ok: false, error: 'Could not load classes' }
+
+  const examClasses = (classes || [])
+    .map((c) => ({ id: c.id as string, name: c.name as string, exam: examForClassName(c.name as string) }))
+    .filter((c): c is { id: string; name: string; exam: NationalExamCode } => c.exam !== null)
+  if (examClasses.length === 0) return { ok: true, classes: [] }
+
+  const classIds = examClasses.map((c) => c.id)
+  // Exact per-class counts: a plain select would silently cap at the API's
+  // 1000-row default for a large multi-stream school.
+  const learnerCounts = await Promise.all(
+    examClasses.map((c) =>
+      supabase.from('learners').select('id', { count: 'exact', head: true }).eq('class_id', c.id).then((r) => r.count ?? 0)
+    )
+  )
+  const [{ data: candidates }] = await Promise.all([
+    supabase
+      .from('national_exam_candidates')
+      .select('class_id, exam, national_exam_results ( id )')
+      .eq('school_id', schoolId)
+      .eq('year', year)
+      .in('class_id', classIds),
+  ])
+
+  return {
+    ok: true,
+    classes: examClasses.map((c, i) => ({
+      classId: c.id,
+      className: c.name,
+      exam: c.exam,
+      learnersInClass: learnerCounts[i],
+      candidatesWithResults: (candidates || []).filter(
+        (k) => k.class_id === c.id && k.exam === c.exam && Array.isArray(k.national_exam_results) && k.national_exam_results.length > 0
+      ).length,
+    })),
+  }
+}
+
+export async function getNationalExamSheet(input: {
+  schoolId: string
+  classId: string
+  exam: string
+  year: number
+}): Promise<NationalExamSheet | Fail> {
+  const { schoolId, classId, exam, year } = input
+  if (!UUID_RE.test(schoolId) || !UUID_RE.test(classId) || !isNationalExamCode(exam) || !validYear(year)) {
+    return { ok: false, error: 'Invalid request' }
+  }
+
+  const access = await checkAccess(schoolId, classId)
+  if (!access.allowed) return { ok: false, error: access.reason || 'Not authorized' }
+
+  const cls = await loadClass(schoolId, classId)
+  if (!cls) return { ok: false, error: 'Class not found' }
+
+  const supabase = await createClient()
+  const [{ data: learners, error: lErr }, { data: candidates, error: cErr }] = await Promise.all([
+    supabase.from('learners').select('id, name, admission_number').eq('class_id', classId).order('name'),
+    supabase
+      .from('national_exam_candidates')
+      .select('id, learner_id, learner_name, class_id, assessment_number, entered_by, updated_at, national_exam_results ( subject_code, points )')
+      .eq('school_id', schoolId)
+      .eq('exam', exam)
+      .eq('year', year)
+      .eq('class_id', classId),
+  ])
+  if (lErr || cErr) {
+    console.error('[national-exams] load failed', lErr?.message, cErr?.message)
+    return { ok: false, error: 'Could not load results. Please try again.' }
+  }
+
+  type CandidateRow = {
+    id: string
+    learner_id: string | null
+    learner_name: string
+    assessment_number: string | null
+    entered_by: string | null
+    updated_at: string
+    national_exam_results: { subject_code: string; points: number }[] | null
+  }
+  const candidateRows = (candidates || []) as CandidateRow[]
+  const byLearner = new Map(candidateRows.filter((c) => c.learner_id).map((c) => [c.learner_id as string, c]))
+  const toPoints = (c?: CandidateRow) =>
+    Object.fromEntries((c?.national_exam_results || []).map((r) => [r.subject_code, r.points])) as Record<string, number>
+
+  const rows: SheetLearner[] = (learners || []).map((l) => {
+    const c = byLearner.get(l.id)
+    return {
+      id: l.id,
+      name: l.name,
+      admissionNumber: l.admission_number ?? null,
+      inClass: true,
+      editable: true,
+      assessmentNumber: c?.assessment_number ?? null,
+      points: toPoints(c),
+    }
+  })
+
+  // Candidates recorded under this class who are no longer in it (promoted,
+  // transferred, or deleted). They stay on the results sheet.
+  const inClass = new Set((learners || []).map((l) => l.id))
+  for (const c of candidateRows) {
+    if (c.learner_id && inClass.has(c.learner_id)) continue
+    rows.push({
+      id: c.learner_id ?? `candidate:${c.id}`,
+      name: c.learner_name,
+      admissionNumber: null,
+      inClass: false,
+      editable: !!c.learner_id,
+      assessmentNumber: c.assessment_number,
+      points: toPoints(c),
+    })
+  }
+  rows.sort((a, b) => a.name.localeCompare(b.name))
+
+  const latest = candidateRows.reduce<CandidateRow | null>((acc, c) => (!acc || c.updated_at > acc.updated_at ? c : acc), null)
+
+  return {
+    ok: true,
+    schoolName: cls.schoolName,
+    className: cls.name,
+    exam,
+    year,
+    canEdit: cls.schoolActive,
+    lastUpdatedBy: latest?.entered_by ?? null,
+    lastUpdatedAt: latest?.updated_at ?? null,
+    learners: rows,
+  }
+}
+
+export async function saveNationalExamEntries(input: {
+  schoolId: string
+  classId: string
+  exam: string
+  year: number
+  entries: EntryInput[]
+}): Promise<{ ok: true; changed: number } | Fail> {
+  const { schoolId, classId, exam, year, entries } = input
+  if (!UUID_RE.test(schoolId) || !UUID_RE.test(classId) || !isNationalExamCode(exam) || !validYear(year)) {
+    return { ok: false, error: 'Invalid request' }
+  }
+  if (!Array.isArray(entries) || entries.length === 0) return { ok: true, changed: 0 }
+  if (entries.length > MAX_ENTRIES_PER_SAVE) return { ok: false, error: 'Too many changes in one save' }
+
+  const maxPoints = NATIONAL_EXAMS[exam].maxPoints
+
+  // Validate every entry, and de-duplicate (last value for a cell wins) so
+  // the database never sees the same cell twice in one statement.
+  const results = new Map<string, { learner_id: string; subject_code: string; points: number | null }>()
+  const numbers = new Map<string, { learner_id: string; assessment_number: string | null }>()
+  for (const e of entries) {
+    if (!e || typeof e.learnerId !== 'string' || !UUID_RE.test(e.learnerId)) {
+      return { ok: false, error: 'Invalid learner in request' }
+    }
+    if (e.subjectCode !== undefined) {
+      if (typeof e.subjectCode !== 'string' || !isValidLearningArea(exam, e.subjectCode)) {
+        return { ok: false, error: `Unknown learning area for ${exam}` }
+      }
+      const p = e.points
+      if (p !== null && !(typeof p === 'number' && Number.isInteger(p) && p >= 1 && p <= maxPoints)) {
+        return { ok: false, error: `${exam} points must be whole numbers from 1 to ${maxPoints}` }
+      }
+      results.set(`${e.learnerId}|${e.subjectCode}`, { learner_id: e.learnerId, subject_code: e.subjectCode, points: p ?? null })
+    }
+    if (e.assessmentNumber !== undefined) {
+      const n = e.assessmentNumber === null ? null : String(e.assessmentNumber).trim()
+      if (n !== null && n.length > MAX_ASSESSMENT_NUMBER_LENGTH) {
+        return { ok: false, error: 'Assessment number is too long' }
+      }
+      numbers.set(e.learnerId, { learner_id: e.learnerId, assessment_number: n || null })
+    }
+  }
+
+  const access = await checkAccess(schoolId, classId)
+  if (!access.allowed) return { ok: false, error: access.reason || 'Not authorized' }
+
+  const cls = await loadClass(schoolId, classId)
+  if (!cls) return { ok: false, error: 'Class not found' }
+  if (!cls.schoolActive) return { ok: false, error: 'This school account is locked. Contact ShuleTech support.' }
+
+  const payload = [...numbers.values(), ...results.values()]
+  const supabase = await createClient()
+  const { data, error } = await supabase.rpc('save_national_exam_entries', {
+    p_school_id: schoolId,
+    p_class_id: classId,
+    p_exam: exam,
+    p_year: year,
+    p_entered_by: access.enteredBy,
+    p_entries: payload,
+  })
+  if (error) {
+    console.error('[national-exams] save failed', error.message)
+    // Messages raised by the function itself are safe and useful to show.
+    const known = /do not belong to this class|whole numbers|Class not found/.exec(error.message)
+    return { ok: false, error: known ? error.message : 'Could not save. Please try again.' }
+  }
+
+  const changed = typeof data === 'number' ? data : 0
+  if (changed > 0) {
+    // Audit trail. Never log PINs.
+    const { error: logError } = await supabase.from('activity_logs').insert({
+      school_id: schoolId,
+      class_id: classId,
+      action: 'national_exam_results_saved',
+      details: `${exam} ${year}: ${changed} change(s) for ${cls.name}`,
+      performed_by: access.enteredBy,
+    })
+    if (logError) console.error('[national-exams] activity log failed', logError.message)
+  }
+
+  return { ok: true, changed }
+}
