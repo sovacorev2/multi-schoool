@@ -14,8 +14,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import {
   Shield, Eye, EyeOff, Settings, Clock, ArrowLeft,
   GraduationCap, Users, Lock, LogOut, CalendarClock, FolderOpen, Award,
-  ArrowUpCircle,
+  ArrowUpCircle, Menu,
 } from 'lucide-react'
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet'
 import { AdminPWARegistration } from '@/components/admin-pwa-registration'
 import { SchoolLockedScreen } from '@/components/school-locked-screen'
 import { AdminSchoolProvider, useAdminSchool } from './_shared/AdminSchoolContext'
@@ -53,6 +54,7 @@ function AdminPortalShell({ children }: { children: React.ReactNode }) {
   // section page fetches its own richer copy of classes for its own UI.
   const [quickClasses, setQuickClasses] = useState<{ id: string; name: string }[]>([])
   const [showAccessClassesMenu, setShowAccessClassesMenu] = useState(false)
+  const [navOpen, setNavOpen] = useState(false)
 
   // Tracks the last school code actually re-verified against the database
   // this page load. A cached currentSchool's is_active can't be trusted to
@@ -323,6 +325,8 @@ function AdminPortalShell({ children }: { children: React.ReactNode }) {
     ...BASE_NAV_ITEMS.slice(3),
   ]
 
+  const activeItem = navItemsWithFeatures.find((item) => (item.exact ? pathname === item.href : pathname.startsWith(item.href)))
+
   return (
     <div className="min-h-screen bg-gray-50">
       <header
@@ -331,6 +335,15 @@ function AdminPortalShell({ children }: { children: React.ReactNode }) {
       >
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center md:justify-between gap-3 md:gap-0">
           <div className="flex items-center gap-2 md:gap-3">
+            <button
+              type="button"
+              onClick={() => setNavOpen(true)}
+              className="shrink-0 rounded-lg p-2 hover:bg-white/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              aria-label="Open menu"
+              aria-expanded={navOpen}
+            >
+              <Menu className="w-6 h-6" />
+            </button>
             <img
               src={currentSchool.logo_url || `/logos/${currentSchool.code}.png`}
               alt={`${currentSchool.name} logo`}
@@ -344,10 +357,10 @@ function AdminPortalShell({ children }: { children: React.ReactNode }) {
             <Shield className="w-8 h-8 hidden" />
             <div className="flex-1">
               <h1 className="text-lg md:text-xl font-bold">{currentSchool.name}</h1>
-              <p className="text-xs md:text-sm opacity-90">Admin Portal</p>
+              <p className="text-xs md:text-sm opacity-90">Admin Portal{activeItem ? ` · ${activeItem.label}` : ''}</p>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2 md:gap-3 justify-start md:justify-end">
+          <div className="hidden md:flex flex-wrap items-center gap-3 justify-end">
             <Button
               variant="outline"
               size="sm"
@@ -377,26 +390,61 @@ function AdminPortalShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
-        {/* Section nav */}
-        <nav className="max-w-7xl mx-auto flex items-center gap-1 mt-3 md:mt-4 pt-3 border-t border-white/20 overflow-x-auto">
-          {navItemsWithFeatures.map((item) => {
-            const Icon = item.icon
-            const isActive = item.exact ? pathname === item.href : pathname.startsWith(item.href)
-            return (
-              <Link
-                key={item.href}
-                href={`${item.href}?school=${currentSchool.code}`}
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-lg transition-all text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 ${
-                  isActive ? 'bg-white text-gray-900' : 'text-white/90 hover:bg-white/10'
-                }`}
-              >
-                <Icon className="w-4 h-4" />
-                {item.label}
-              </Link>
-            )
-          })}
-        </nav>
       </header>
+
+      {/* Main menu: slides in from the left */}
+      <Sheet open={navOpen} onOpenChange={setNavOpen}>
+        <SheetContent side="left" className="w-72 sm:max-w-xs p-0 flex flex-col">
+          <SheetHeader className="p-4 text-white text-left" style={{ backgroundColor: currentSchool.primary_color || '#2563eb' }}>
+            <SheetTitle className="text-white text-base leading-tight">{currentSchool.name}</SheetTitle>
+            <SheetDescription className="text-white/80 text-xs">Admin Portal</SheetDescription>
+          </SheetHeader>
+          <nav className="flex-1 overflow-y-auto p-2" aria-label="Admin sections">
+            {navItemsWithFeatures.map((item) => {
+              const Icon = item.icon
+              const isActive = item === activeItem
+              return (
+                <Link
+                  key={item.href}
+                  href={`${item.href}?school=${currentSchool.code}`}
+                  onClick={() => setNavOpen(false)}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+                    isActive ? 'bg-gray-900 text-white' : 'text-gray-700 hover:bg-gray-100'
+                  }`}
+                >
+                  <Icon className="w-5 h-5 shrink-0" />
+                  {item.label}
+                </Link>
+              )
+            })}
+          </nav>
+          {/* On phones the header buttons live here */}
+          <div className="md:hidden border-t p-2 space-y-1">
+            <button
+              type="button"
+              onClick={() => { setNavOpen(false); setShowAccessClassesMenu(true) }}
+              className="w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-100"
+            >
+              <GraduationCap className="w-5 h-5" /> Access Classes
+            </button>
+            <button
+              type="button"
+              onClick={() => router.push(`/?school=${currentSchool.code}`)}
+              className="w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-100"
+            >
+              <ArrowLeft className="w-5 h-5" /> Main Portal
+            </button>
+            <button
+              type="button"
+              onClick={() => { setNavOpen(false); handleLogout() }}
+              className="w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50"
+            >
+              <LogOut className="w-5 h-5" /> Logout
+            </button>
+          </div>
+        </SheetContent>
+      </Sheet>
 
       {/* Access Classes Menu */}
       {showAccessClassesMenu && (
