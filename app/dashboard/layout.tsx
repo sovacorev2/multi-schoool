@@ -6,7 +6,8 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useClass } from '@/lib/class-context'
 import { useSchool } from '@/lib/school-context'
-import { checkTeacherAuth, checkAdminAuth, logoutTeacher, logoutAdmin } from '@/app/actions/auth'
+import { logoutTeacher, logoutAdmin } from '@/app/actions/auth'
+import { getMyClassAccess, type MyClassAccess } from '@/app/actions/access'
 import { LogOut, Users, BookOpen, ClipboardList, FileText, ChevronDown, Shield, Clock, AlertTriangle, TrendingUp, CalendarClock, Award } from 'lucide-react'
 import { examForClassName } from '@/lib/national-exams'
 import { createClient } from '@/lib/supabase/client'
@@ -83,70 +84,46 @@ export default function DashboardLayout({
   useEffect(() => {
     if (isAuthenticated !== null) return
 
+    // SECURITY: who may open this class is decided on the server from the
+    // signed login cookies. Browser flags (?adminBypass=true, the stored
+    // "admin bypass" flag, teacher_session in localStorage) used to grant
+    // access here and could be set by anyone; they are ignored now.
     const checkAuth = async () => {
-      // Check for admin bypass from admin portal FIRST (from URL param or stored in context)
-      const searchParams = new URLSearchParams(window.location.search)
-      const adminBypass = searchParams.get('adminBypass') === 'true'
+      if (!currentClass) {
+        router.push('/')
+        return
+      }
 
-      // SELF-HEALING: If a PIN teacher session exists, this is a teacher, NOT an admin.
-      // Clear any stale admin bypass flag left over from a previous admin session so
-      // subject restrictions are correctly enforced.
-      const hasTeacherSession = !!localStorage.getItem('teacher_session') || !!localStorage.getItem('teacher_id')
-      if (hasTeacherSession && !adminBypass) {
+      let access: MyClassAccess
+      try {
+        access = await getMyClassAccess(currentClass.id)
+      } catch (err) {
+        console.error('[dashboard] access check failed:', err)
+        access = { allowed: false, role: null, allSubjects: false, subjectIds: [], schoolActive: true, actor: null }
+      }
+
+      if (!access.allowed) {
         localStorage.removeItem('success_academy_admin_bypass')
         setIsAdminBypass(false)
+        const className = encodeURIComponent(currentClass.name)
+        router.push(`/auth/teacher?classId=${currentClass.id}&className=${className}`)
+        return
       }
 
-      const isStoredAdminBypass = localStorage.getItem("success_academy_admin_bypass") === "true"
-      const storedBypassSchool = localStorage.getItem("admin_bypass_school")
-      
-      // Admin bypass takes priority over everything
-      if (adminBypass || isStoredAdminBypass) {
-        // Admin is accessing from admin portal - class is in localStorage, just authenticate
-        if (adminBypass) setIsAdminBypass(true)
-        setIsAdmin(false)
+      setIsAdmin(false)
+      if (access.role === 'admin') {
+        // The school admin opened this class from the Admin Portal.
+        setIsAdminBypass(true)
         setIsAdminBypassMode(true)
-        setAdminBypassSchool(storedBypassSchool)
-        setIsAuthenticated(true)
-        return
+        setAdminBypassSchool(localStorage.getItem('admin_bypass_school'))
+      } else {
+        setIsAdminBypass(false)
+        setIsAdminBypassMode(false)
       }
-      
-      // Check if this is an admin accessing their own admin portal
-      if (currentSession?.admin_id && !adminBypass) {
-        setIsAdmin(true)
-        setIsAuthenticated(true)
-        return
-      }
-      
-      // Teacher flow: must have currentClass set
-      if (currentClass) {
-        setIsAdmin(false)
-        
-        // Check if teacher is PIN-authenticated (came from teacher PIN login)
-        const teacherSession = localStorage.getItem('teacher_session')
-        if (teacherSession) {
-          // PIN-authenticated teacher - bypass password auth, go directly to marks
-          setIsAuthenticated(true)
-          return
-        }
-        
-        // Check teacher auth (password-based)
-        const isAuth = await checkTeacherAuth(currentClass.id)
-        if (!isAuth) {
-          const className = encodeURIComponent(currentClass.name)
-          router.push(`/auth/teacher?classId=${currentClass.id}&className=${className}`)
-          return
-        }
-        
-        setIsAuthenticated(true)
-        return
-      }
-      
-      // Fallback: redirect to home
-      router.push('/')
+      setIsAuthenticated(true)
     }
     checkAuth()
-  }, [currentClass, currentSession, router])
+  }, [currentClass, router])
 
   // Fetch upcoming deadlines for teachers
   useEffect(() => {

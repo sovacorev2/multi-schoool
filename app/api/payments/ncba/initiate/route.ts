@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { initiateStkPush, isNcbaConfigured, normalizeKenyanPhone } from '@/lib/ncba-client'
+import { isUuid } from '@/lib/server/access'
+import { clientIp, consumeQuota } from '@/lib/server/rate-limit'
 
 export const dynamic = 'force-dynamic'
 
@@ -13,8 +15,16 @@ export async function POST(request: Request) {
   }
 
   const { schoolId, phoneNumber } = await request.json().catch(() => ({}))
-  if (!schoolId) {
+  if (!isUuid(schoolId)) {
     return NextResponse.json({ success: false, error: 'Missing schoolId' }, { status: 400 })
+  }
+
+  // Public on purpose (a locked school pays from the lock screen), so cap
+  // how often prompts can be triggered: otherwise anyone could spam M-Pesa
+  // prompts to any phone number through ShuleTech's paybill.
+  const ip = await clientIp()
+  if (!(await consumeQuota(`stk:ip:${ip}`, 5)) || !(await consumeQuota(`stk:school:${schoolId}`, 8))) {
+    return NextResponse.json({ success: false, error: 'Too many payment prompts. Please wait 15 minutes and try again.' }, { status: 429 })
   }
 
   const supabase = await createClient()

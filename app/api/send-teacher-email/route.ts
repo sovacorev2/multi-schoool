@@ -1,46 +1,72 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { sendMail } from '@/lib/mailer'
+import { getIdentity, isUuid, logActivity } from '@/lib/server/access'
 
+function escapeHtml(v: unknown): string {
+  return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string))
+}
+
+// Emails a teacher their login PIN and class/subject assignments.
+//
+// SECURITY: this used to send whatever email/PIN/name the browser supplied,
+// to any address, with no login: an open mail relay that could send
+// convincing "ShuleTech" emails to anyone. Now:
+//  * a teacherId is required; address, name, PIN and assignments all come
+//    from the database, so the PIN only ever goes to the teacher's own email
+//  * the caller must be the signed-in admin of that teacher's school (or super admin)
+//  * every value placed in the HTML is escaped
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json()
-    let { email, firstName, lastName, pin, schoolName } = body
-    const { teacherId, assignments = [] } = body
-
-    // With a teacherId, the PIN and address come from the database, not the
-    // browser: the admin portal's PIN list is gated by the 8-hour admin_auth
-    // cookie, while the portal itself stays unlocked for the whole tab, so
-    // after a long session the browser had an empty PIN and every send failed
-    // with "Missing required fields". Looking it up here also means the PIN
-    // only ever goes to the teacher's own registered address.
-    if (teacherId) {
-      const supabase = await createClient()
-      const { data: teacher } = await supabase
-        .from('teacher_accounts')
-        .select('email, first_name, last_name, pin, school_id')
-        .eq('id', teacherId)
-        .single()
-      if (!teacher) {
-        return NextResponse.json({ success: false, error: 'Teacher not found' }, { status: 404 })
-      }
-      const { data: school } = await supabase.from('schools').select('name').eq('id', teacher.school_id).single()
-      email = teacher.email
-      firstName = teacher.first_name
-      lastName = teacher.last_name
-      pin = teacher.pin
-      schoolName = school?.name || schoolName
+    const body = await req.json().catch(() => ({}))
+    const teacherId = body?.teacherId
+    if (!isUuid(teacherId)) {
+      return NextResponse.json({ success: false, error: 'Teacher not found' }, { status: 400 })
     }
 
-    if (!email || !pin) {
+    const supabase = await createClient()
+    const { data: teacher } = await supabase
+      .from('teacher_accounts')
+      .select('email, first_name, last_name, pin, school_id')
+      .eq('id', teacherId)
+      .single()
+    if (!teacher) {
+      return NextResponse.json({ success: false, error: 'Teacher not found' }, { status: 404 })
+    }
+
+    const id = await getIdentity()
+    if (id.adminSchoolId !== teacher.school_id && !id.superAdmin) {
+      return NextResponse.json({ success: false, error: 'Please log in as the school admin again.' }, { status: 401 })
+    }
+
+    const [{ data: school }, { data: rows }] = await Promise.all([
+      supabase.from('schools').select('name').eq('id', teacher.school_id).single(),
+      supabase
+        .from('teacher_assignments')
+        .select('classes:class_id ( name ), subjects:subject_id ( name )')
+        .eq('user_id', teacherId)
+        .eq('school_id', teacher.school_id)
+        .eq('is_active', true),
+    ])
+
+    if (!teacher.email || !teacher.pin) {
       return NextResponse.json(
-        { success: false, error: !email ? 'Teacher has no email address' : 'Teacher has no PIN set' },
+        { success: false, error: !teacher.email ? 'Teacher has no email address' : 'Teacher has no PIN set' },
         { status: 400 },
       )
     }
-    firstName = firstName || 'Teacher'
-    lastName = lastName || ''
-    schoolName = schoolName || 'ShuleTech'
+
+    const one = (v: any) => (Array.isArray(v) ? v[0] : v)
+    const assignments = (rows || []).map((r: any) => ({
+      className: escapeHtml(one(r.classes)?.name || ''),
+      subjectName: escapeHtml(one(r.subjects)?.name || 'Class teacher (all subjects)'),
+    }))
+    const email: string = teacher.email
+    const pin = escapeHtml(teacher.pin)
+    const firstName = escapeHtml(teacher.first_name || 'Teacher')
+    const lastName = escapeHtml(teacher.last_name || '')
+    const rawSchoolName: string = school?.name || 'ShuleTech'
+    const schoolName = escapeHtml(rawSchoolName)
 
     const emailHTML = `
     <!DOCTYPE html>
@@ -153,7 +179,7 @@ export async function POST(req: NextRequest) {
 
     const result = await sendMail({
       to: email,
-      subject: `Welcome to ShuleTech ${schoolName} - Your PIN: ${pin}`,
+      subject: `Welcome to ShuleTech ${rawSchoolName} - Your PIN: ${teacher.pin}`,
       html: emailHTML,
     })
 

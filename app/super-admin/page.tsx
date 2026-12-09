@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic'
 
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { superAdminUpdateSchool, superAdminCreateSchool } from '@/app/actions/school-admin'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -50,6 +51,12 @@ interface PaymentTransaction {
   status: 'pending' | 'success' | 'failed'
   initiated_at: string
   completed_at: string | null
+}
+
+// Every school change goes through the server (super admin login checked there).
+async function saveSchool(schoolId: string, updates: Record<string, unknown>): Promise<{ error: { message: string } | null }> {
+  const result = await superAdminUpdateSchool(schoolId, updates)
+  return { error: result.success ? null : { message: result.error || 'Could not save' } }
 }
 
 export default function SuperAdminPage() {
@@ -140,43 +147,21 @@ export default function SuperAdminPage() {
     setSavingSchool(schoolId)
     const school = schools.find(s => s.id === schoolId)
     
-    const { error } = await supabase
-      .from('schools')
-      .update({ [feature]: !currentValue })
-      .eq('id', schoolId)
-    
+    const { error } = await saveSchool(schoolId, { [feature]: !currentValue })
     if (!error) {
-      // Update local state immediately for responsiveness
+      // Update local state immediately for responsiveness (logged on the server)
       setSchools(schools.map(s => 
         s.id === schoolId ? { ...s, [feature]: !currentValue } : s
       ))
-      
-      // Log the feature toggle action
-      const featureNames: Record<string, string> = {
-        feature_report_cards: 'Report Cards',
-        feature_whatsapp_reports: 'WhatsApp Reports',
-        feature_sms: 'SMS Communications',
-        feature_bulk_sms: 'Bulk SMS',
-        feature_certificates: 'Certificates',
-        feature_pin_management: 'PIN Management'
-      }
-      
-      await supabase.from('activity_logs').insert({
-        school_id: schoolId,
-        action: !currentValue ? 'feature_enabled' : 'feature_disabled',
-        details: `${!currentValue ? 'Enabled' : 'Disabled'} ${featureNames[feature] || feature} for ${school?.name}`,
-        performed_by: 'Super Admin'
-      })
+    } else {
+      alert(`Failed to save: ${error.message}`)
     }
     setSavingSchool(null)
   }
 
   async function updateSubscriptionPlan(schoolId: string, plan: string) {
     setSavingSchool(schoolId)
-    const { error } = await supabase
-      .from('schools')
-      .update({ subscription_plan: plan })
-      .eq('id', schoolId)
+    const { error } = await saveSchool(schoolId, { subscription_plan: plan })
     
     if (!error) {
       setSchools(schools.map(s => 
@@ -204,9 +189,11 @@ export default function SuperAdminPage() {
       updates.is_active = !expiresAt || expiresAt.getTime() >= Date.now()
     }
 
-    const { error } = await supabase.from('schools').update(updates).eq('id', schoolId)
+    const { error } = await saveSchool(schoolId, updates)
     if (!error) {
       setSchools(schools.map(s => s.id === schoolId ? { ...s, ...updates } : s))
+    } else {
+      alert(`Failed to save: ${error.message}`)
     }
     setSavingSchool(null)
   }
@@ -214,7 +201,7 @@ export default function SuperAdminPage() {
   async function updatePaymentAmount(schoolId: string, amount: string) {
     const numericAmount = amount === '' ? null : Number(amount)
     setSavingSchool(schoolId)
-    const { error } = await supabase.from('schools').update({ payment_amount: numericAmount }).eq('id', schoolId)
+    const { error } = await saveSchool(schoolId, { payment_amount: numericAmount })
     if (!error) {
       setSchools(schools.map(s => s.id === schoolId ? { ...s, payment_amount: numericAmount } : s))
     } else {
@@ -228,7 +215,7 @@ export default function SuperAdminPage() {
   // field can be managed from here instead of the Supabase dashboard.
   async function updateSchoolDetail(schoolId: string, field: keyof School, value: string) {
     setSavingSchool(schoolId)
-    const { error } = await supabase.from('schools').update({ [field]: value || null }).eq('id', schoolId)
+    const { error } = await saveSchool(schoolId, { [field]: value || null })
     if (!error) {
       setSchools(schools.map(s => s.id === schoolId ? { ...s, [field]: value || null } : s))
     } else {
@@ -259,7 +246,7 @@ export default function SuperAdminPage() {
     // Apply immediately rather than waiting for the next cron run.
     if (override === true) updates.is_active = true
     if (override === false) updates.is_active = false
-    const { error } = await supabase.from('schools').update(updates).eq('id', schoolId)
+    const { error } = await saveSchool(schoolId, updates)
     if (!error) {
       setSchools(schools.map(s => s.id === schoolId ? { ...s, ...updates } : s))
     } else {
@@ -281,22 +268,16 @@ export default function SuperAdminPage() {
     if (!newSchool.name || !newSchool.code) return
 
     setIsCreating(true)
-    const { data, error } = await supabase
-      .from('schools')
-      .insert({
-        name: newSchool.name,
-        code: newSchool.code.toLowerCase().replace(/\s+/g, '-'),
-        address: newSchool.address || null,
-        phone: newSchool.phone || null,
-        email: newSchool.email || null,
-        feature_report_cards: false,
-        feature_whatsapp_reports: false,
-        feature_certificates: false,
-        feature_bulk_sms: false,
-        subscription_plan: 'basic'
-      })
-      .select()
-      .single()
+    const created = await superAdminCreateSchool({
+      name: newSchool.name,
+      code: newSchool.code,
+      address: newSchool.address || null,
+      phone: newSchool.phone || null,
+      email: newSchool.email || null,
+    })
+    const data = created.school
+    const error = created.success ? null : { message: created.error || 'Could not create the school' }
+    if (error) alert(error.message)
 
     if (!error && data) {
       setSchools([...schools, data])
@@ -308,17 +289,14 @@ export default function SuperAdminPage() {
 
   async function enableAllFeatures(schoolId: string) {
     setSavingSchool(schoolId)
-    const { error } = await supabase
-      .from('schools')
-      .update({ 
-        feature_report_cards: true,
-        feature_whatsapp_reports: true,
-        feature_sms: true,
-        feature_bulk_sms: true,
-        feature_certificates: true,
-        subscription_plan: 'premium'
-      })
-      .eq('id', schoolId)
+    const { error } = await saveSchool(schoolId, {
+      feature_report_cards: true,
+      feature_whatsapp_reports: true,
+      feature_sms: true,
+      feature_bulk_sms: true,
+      feature_certificates: true,
+      subscription_plan: 'premium'
+    })
     
     if (!error) {
       setSchools(schools.map(s => 
@@ -338,17 +316,14 @@ export default function SuperAdminPage() {
 
   async function disableAllFeatures(schoolId: string) {
     setSavingSchool(schoolId)
-    const { error } = await supabase
-      .from('schools')
-      .update({ 
-        feature_report_cards: false,
-        feature_whatsapp_reports: false,
-        feature_sms: false,
-        feature_bulk_sms: false,
-        feature_certificates: false,
-        subscription_plan: 'basic'
-      })
-      .eq('id', schoolId)
+    const { error } = await saveSchool(schoolId, {
+      feature_report_cards: false,
+      feature_whatsapp_reports: false,
+      feature_sms: false,
+      feature_bulk_sms: false,
+      feature_certificates: false,
+      subscription_plan: 'basic'
+    })
     
     if (!error) {
       setSchools(schools.map(s => 
@@ -368,12 +343,7 @@ export default function SuperAdminPage() {
 
   async function enablePilotFeatures(schoolId: string) {
     setSavingSchool(schoolId)
-    const { error } = await supabase
-      .from('schools')
-      .update({ 
-        feature_pin_management: true
-      })
-      .eq('id', schoolId)
+    const { error } = await saveSchool(schoolId, { feature_pin_management: true })
     
     if (!error) {
       setSchools(schools.map(s => 

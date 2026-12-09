@@ -37,6 +37,7 @@ import { GeneralReport } from '@/components/general-report'
 import { FloatingAnalysisButton } from '@/components/floating-analysis-button'
 import { getStoredTeacherId } from '@/lib/teacher-permissions'
 import { AdminPasswordGate, useAdminPrintGate } from '@/components/admin-password-gate'
+import { transferLearner } from '@/app/actions/learners'
 
 
 
@@ -2920,7 +2921,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                                         `Total: ${result.total} | Mean: ${result.average.toFixed(1)}% | Level: ${performanceLevel} | Pos: ${result.rank}/${results.length}${overallPositionFor(result.learner.id) ? ` | Overall: ${overallPositionFor(result.learner.id)!.rank}/${overallPositionFor(result.learner.id)!.total}` : ''}\n` +
                                         `Powered by Shuletech`
                                       try {
-                                        const res = await fetch('/api/send-sms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mobile: result.learner.parent_phone, message }) })
+                                        const res = await fetch('/api/send-sms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ learnerId: result.learner.id, message }) })
                                         const data = await res.json()
                                         if (data.success) alert(`SMS sent to ${result.learner.name}'s parent.`)
                                         else alert(`SMS failed: ${data.error || 'Unknown error'}`)
@@ -4745,7 +4746,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
             const res = await fetch('/api/send-sms', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ mobile: result.learner.parent_phone, message: buildMessage(result) })
+              body: JSON.stringify({ learnerId: result.learner.id, message: buildMessage(result) })
             })
             const data = await res.json()
             if (res.status === 402) {
@@ -5135,19 +5136,8 @@ function StreamTransfersContent({ currentClass, allClasses, subjects }: any) {
 
     setTransferringId(learnerId)
     try {
-      const response = await fetch('/api/learners/promote', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          learnerId,
-          newClassId: destinationStreamId,
-          newStreamId: destinationStreamId,
-          fromStream: currentClass?.name,
-          toStream: allClasses.find(c => c.id === destinationStreamId)?.name
-        })
-      })
-
-      if (response.ok) {
+      const result = await transferLearner(learnerId, destinationStreamId)
+      if (result.success) {
         const destinationName = allClasses.find(c => c.id === destinationStreamId)?.name
         const learnerName = streamLearners.find(l => l.id === learnerId)?.name
         setSuccessMessage(`${learnerName} transferred to ${destinationName}`)
@@ -5157,7 +5147,7 @@ function StreamTransfersContent({ currentClass, allClasses, subjects }: any) {
         
         setTimeout(() => setSuccessMessage(''), 3000)
       } else {
-        alert('Failed to transfer student')
+        alert(result.error || 'Failed to transfer student')
       }
     } catch (error) {
       console.error('[v0] Transfer error:', error)

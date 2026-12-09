@@ -2,7 +2,11 @@
 
 import { createClient } from "@/lib/supabase/server"
 import { cookies } from "next/headers"
+import { randomInt } from "crypto"
 import { createSignedValue, readSignedValue, COOKIE_OPTIONS, type AuthPayload } from "@/lib/auth-cookies"
+import { hashPassword, verifyStoredPassword } from "@/lib/server/passwords"
+import { clientIp, isLockedOut, recordFailure, clearFailures, LIMITS, LOCKED_OUT_MESSAGE } from "@/lib/server/rate-limit"
+import { logActivity } from "@/lib/server/access"
 
 const ADMIN_COOKIE = "admin_auth"
 const CLASS_COOKIE = "teacher_auth"
@@ -25,25 +29,35 @@ async function readAuthCookie(name: string): Promise<AuthPayload | null> {
   return readSignedValue(cookieStore.get(name)?.value)
 }
 
-// Simple hash function for passwords (for demo - in production use bcrypt)
-function simpleHash(password: string): string {
-  let hash = 0
-  for (let i = 0; i < password.length; i++) {
-    const char = password.charCodeAt(i)
-    hash = ((hash << 5) - hash) + char
-    hash = hash & hash
-  }
-  return hash.toString(16) + "_" + password.length + "_" + Buffer.from(password).toString('base64')
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const MAX_SECRET_LENGTH = 200
+
+/** Re-save a correct legacy (plain or reversible) password as bcrypt. */
+async function upgradeClassPassword(classId: string, password: string) {
+  const supabase = await createClient()
+  const { error } = await supabase.from("classes").update({ password: await hashPassword(password) }).eq("id", classId)
+  if (error) console.error("[auth] class password upgrade failed:", error.message)
 }
 
-function verifyHash(password: string, hash: string): boolean {
-  return simpleHash(password) === hash
+async function upgradeAdminPassword(schoolId: string, password: string) {
+  const supabase = await createClient()
+  const { error } = await supabase.from("school_credentials").update({ admin_password: await hashPassword(password) }).eq("school_id", schoolId)
+  if (error) console.error("[auth] admin password upgrade failed:", error.message)
 }
-
-// Classes that use individual passwords (lower grades set their own)
-const LOWER_GRADE_CLASSES = ["PP1", "PP2", "Grade 1", "Grade 2", "Grade 3"]
 
 export async function verifyAdminPassword(password: string, schoolId?: string): Promise<{ success: boolean; error?: string }> {
+  if (typeof password !== "string" || password.length === 0 || password.length > MAX_SECRET_LENGTH) {
+    return { success: false, error: "Incorrect admin password" }
+  }
+  if (schoolId !== undefined && !UUID_RE.test(schoolId)) {
+    return { success: false, error: "Incorrect admin password" }
+  }
+  const ip = await clientIp()
+  const limitKey = `admin:${schoolId ?? "any"}:${ip}`
+  if (await isLockedOut(limitKey, LIMITS.adminPassword)) {
+    return { success: false, error: LOCKED_OUT_MESSAGE }
+  }
+
   const supabase = await createClient()
 
   // The admin password lives in school_credentials, not on the schools row
@@ -76,126 +90,138 @@ export async function verifyAdminPassword(password: string, schoolId?: string): 
     const { data } = await supabase
       .from("school_credentials")
       .select("school_id, admin_password")
-    const match = data?.find(s => s.admin_password && s.admin_password === password)
-    if (match) {
-      if (!(await setAuthCookie(ADMIN_COOKIE, { role: "admin", schoolId: match.school_id }))) {
+    for (const row of data || []) {
+      const check = await verifyStoredPassword(password, row.admin_password)
+      if (!check.ok) continue
+      if (check.needsUpgrade) await upgradeAdminPassword(row.school_id, password)
+      if (!(await setAuthCookie(ADMIN_COOKIE, { role: "admin", schoolId: row.school_id }))) {
         return { success: false, error: LOGIN_NOT_CONFIGURED }
       }
+      await clearFailures(limitKey)
       return { success: true }
     }
+    await recordFailure(limitKey)
     return { success: false, error: "Incorrect admin password" }
   }
 
-  if (adminPassword && password === adminPassword) {
+  const check = await verifyStoredPassword(password, adminPassword)
+  if (check.ok) {
+    if (check.needsUpgrade) await upgradeAdminPassword(schoolId, password)
     if (!(await setAuthCookie(ADMIN_COOKIE, { role: "admin", schoolId }))) {
       return { success: false, error: LOGIN_NOT_CONFIGURED }
     }
+    await clearFailures(limitKey)
     return { success: true }
   }
+  await recordFailure(limitKey)
   return { success: false, error: "Incorrect admin password" }
 }
 
 export async function verifyTeacherPassword(classId: string, password: string): Promise<{ success: boolean; error?: string; needsSetup?: boolean; teacher_id?: string; pinEnabled?: boolean }> {
+  if (!UUID_RE.test(classId)) return { success: false, error: "Class not found" }
+  if (typeof password !== "string" || password.length === 0 || password.length > MAX_SECRET_LENGTH) {
+    return { success: false, error: "Incorrect password" }
+  }
+  const ip = await clientIp()
+  const limitKey = `class:${classId}:${ip}`
+  if (await isLockedOut(limitKey, LIMITS.classPassword)) {
+    return { success: false, error: LOCKED_OUT_MESSAGE }
+  }
+
   const supabase = await createClient()
-  
-  // Get class info
   const { data: classData, error } = await supabase
     .from("classes")
-    .select("*")
+    .select("id, school_id, password, teacher_name")
     .eq("id", classId)
     .single()
-  
   if (error || !classData) {
     return { success: false, error: "Class not found" }
   }
-  
-  // Get the stored password
-  const storedPassword = classData.password
-  
-  if (!storedPassword) {
+
+  if (!classData.password) {
     // Password not set yet, needs setup
     return { success: false, needsSetup: true }
   }
-  
-  // Get school info to check if PIN is enabled
+
+  // Accepts bcrypt, the old reversible format, and plain text (admin-set
+  // passwords such as "welcome"); legacy values are re-saved as bcrypt.
+  const check = await verifyStoredPassword(password, classData.password)
+  if (!check.ok) {
+    await recordFailure(limitKey)
+    return { success: false, error: "Incorrect password" }
+  }
+  if (check.needsUpgrade) await upgradeClassPassword(classId, password)
+  await clearFailures(limitKey)
+
   const { data: schoolData } = await supabase
     .from("schools")
     .select("enable_pin_login")
     .eq("id", classData.school_id)
     .single()
-  
   const pinEnabled = schoolData?.enable_pin_login || false
-  console.log('[v0] PIN check:', { classId, schoolId: classData.school_id, pinEnabled })
-  
-  // Try plain text comparison first (for passwords set via admin portal like "welcome")
-  if (password === storedPassword) {
-    // Get the actual teacher ID for this class
-    const { data: teacher } = await supabase
-      .from('teacher_accounts')
-      .select('id')
-      .ilike('first_name', (classData.teacher_name || '').split(' ')[0]) // Match first name
-      .eq('school_id', classData.school_id)
-      .single()
-    
-    const teacherId = teacher?.id || classId
-    console.log('[v0] Password verified. Teacher ID:', teacherId, 'Class:', classId)
 
-    if (!(await setAuthCookie(CLASS_COOKIE, { role: "class", classId, schoolId: classData.school_id ?? null }))) {
-      return { success: false, error: LOGIN_NOT_CONFIGURED }
-    }
-    return { success: true, teacher_id: teacherId, pinEnabled }
-  }
-  
-  // Also try hashed password (for backwards compatibility with passwords set by teachers)
-  if (verifyHash(password, storedPassword)) {
-    // Get the actual teacher ID for this class
-    const { data: teacher } = await supabase
-      .from('teacher_accounts')
-      .select('id')
-      .ilike('first_name', (classData.teacher_name || '').split(' ')[0]) // Match first name
-      .eq('school_id', classData.school_id)
-      .single()
-    
-    const teacherId = teacher?.id || classId
-    console.log('[v0] Hashed password verified. Teacher ID:', teacherId, 'Class:', classId)
+  // The class teacher, matched by first name (existing behaviour). Only an
+  // exact single match counts; .single() errors when several teachers share
+  // a first name, which leaves teacherId null rather than guessing.
+  const firstName = (classData.teacher_name || "").split(" ")[0]
+  const { data: teacher } = firstName
+    ? await supabase
+        .from("teacher_accounts")
+        .select("id")
+        .ilike("first_name", firstName)
+        .eq("school_id", classData.school_id)
+        .single()
+    : { data: null }
 
-    if (!(await setAuthCookie(CLASS_COOKIE, { role: "class", classId, schoolId: classData.school_id ?? null }))) {
-      return { success: false, error: LOGIN_NOT_CONFIGURED }
-    }
-    return { success: true, teacher_id: teacherId, pinEnabled }
+  if (!(await setAuthCookie(CLASS_COOKIE, { role: "class", classId, schoolId: classData.school_id ?? null, teacherId: teacher?.id ?? null }))) {
+    return { success: false, error: LOGIN_NOT_CONFIGURED }
   }
-  
-  return { success: false, error: "Incorrect password" }
+  return { success: true, teacher_id: teacher?.id || classId, pinEnabled }
 }
 
-export async function verifyTeacherPin(pin: string): Promise<{ success: boolean; error?: string; teacher_id?: string; teacher_name?: string }> {
+/**
+ * Second step of the class login at /auth/teacher in schools with PIN login.
+ * The PIN is looked up ONLY within the school that owns classId: PINs are
+ * 4 digits and repeat across schools, and the old version searched every
+ * school, so a PIN could log a teacher in as someone in another school.
+ */
+export async function verifyTeacherPin(pin: string, classId: string): Promise<{ success: boolean; error?: string; teacher_id?: string; teacher_name?: string }> {
+  if (typeof pin !== "string" || !/^\d{4,8}$/.test(pin.trim()) || !UUID_RE.test(classId)) {
+    return { success: false, error: "Incorrect PIN." }
+  }
   const supabase = await createClient()
 
   try {
-    // Find teacher by PIN
-    const { data: teacher, error } = await supabase
-      .from('teacher_accounts')
-      .select('id, pin, first_name, email')
-      .eq('pin', pin)
-      .single()
+    const { data: cls } = await supabase.from("classes").select("school_id").eq("id", classId).single()
+    if (!cls?.school_id) return { success: false, error: "Class not found" }
 
-    if (error || !teacher) {
+    const ip = await clientIp()
+    const limitKey = `pin:${cls.school_id}:${ip}`
+    if (await isLockedOut(limitKey, LIMITS.pin)) {
+      return { success: false, error: LOCKED_OUT_MESSAGE }
+    }
+
+    const { data: teacher } = await supabase
+      .from("teacher_accounts")
+      .select("id, first_name, last_name")
+      .eq("pin", pin.trim())
+      .eq("school_id", cls.school_id)
+      .eq("is_active", true)
+      .maybeSingle()
+
+    if (!teacher) {
+      await recordFailure(limitKey)
       return { success: false, error: "PIN not found. Check the email sent to you." }
     }
+    await clearFailures(limitKey)
 
-    // Verify PIN matches
-    if (teacher.pin !== pin) {
-      return { success: false, error: "Incorrect PIN." }
+    const name = `${teacher.first_name || ""} ${teacher.last_name || ""}`.trim() || "Teacher"
+    if (!(await setAuthCookie(PIN_TEACHER_COOKIE, { role: "teacher", teacherId: teacher.id, schoolId: cls.school_id, name }))) {
+      return { success: false, error: LOGIN_NOT_CONFIGURED }
     }
-
-    // PIN verified successfully
-    return {
-      success: true,
-      teacher_id: teacher.id,
-      teacher_name: teacher.first_name || 'Teacher'
-    }
+    return { success: true, teacher_id: teacher.id, teacher_name: teacher.first_name || "Teacher" }
   } catch (err) {
-    console.error('[v0] PIN verification error:', err)
+    console.error("[auth] PIN verification error:", err)
     return { success: false, error: "An error occurred during PIN verification." }
   }
 }
@@ -226,6 +252,14 @@ export async function teacherPinLogin(
   pin: string,
   adminPassword?: string
 ): Promise<TeacherPinLoginResult> {
+  if (!UUID_RE.test(schoolId) || typeof pin !== 'string' || !/^\d{4,8}$/.test(pin.trim())) {
+    return { success: false, error: 'Invalid PIN or teacher not found. Please check and try again.' }
+  }
+  const limitKey = `pin:${schoolId}:${await clientIp()}`
+  if (await isLockedOut(limitKey, LIMITS.pin)) {
+    return { success: false, error: LOCKED_OUT_MESSAGE }
+  }
+
   const supabase = await createClient()
 
   if (adminPassword !== undefined) {
@@ -234,7 +268,8 @@ export async function teacherPinLogin(
       .select('admin_password')
       .eq('school_id', schoolId)
       .single()
-    if (!cred || cred.admin_password !== adminPassword) {
+    if (!cred || !(await verifyStoredPassword(adminPassword, cred.admin_password)).ok) {
+      await recordFailure(limitKey)
       return { success: false, error: 'Invalid welcome password. Please try again.' }
     }
   }
@@ -242,14 +277,16 @@ export async function teacherPinLogin(
   const { data: teacher, error: teacherError } = await supabase
     .from('teacher_accounts')
     .select('id, first_name, last_name, email, is_active')
-    .eq('pin', pin)
+    .eq('pin', pin.trim())
     .eq('school_id', schoolId)
     .eq('is_active', true)
     .single()
 
   if (teacherError || !teacher) {
+    await recordFailure(limitKey)
     return { success: false, error: 'Invalid PIN or teacher not found. Please check and try again.' }
   }
+  await clearFailures(limitKey)
 
   const { data: assignments } = await supabase
     .from('teacher_assignments')
@@ -304,14 +341,28 @@ export async function createTeacherAccount(
   schoolId: string,
   email: string,
   firstName: string,
-  lastName: string
+  lastName: string,
+  phoneNumber?: string | null
 ): Promise<{ success: boolean; error?: string; teacher?: { id: string; pin: string } }> {
+  // Previously callable by anyone: it created a teacher in ANY school and
+  // returned the new PIN, i.e. a ready-made login. Admin of that school only.
+  if (!UUID_RE.test(schoolId) || !(await checkAdminAuth(schoolId))) {
+    return { success: false, error: 'Please log in as the school admin again.' }
+  }
+  if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || email.length > 200) {
+    return { success: false, error: 'Enter a valid email address' }
+  }
+  if (typeof firstName !== 'string' || !firstName.trim() || firstName.length > 100 || (lastName && lastName.length > 100)) {
+    return { success: false, error: 'Enter the teacher\'s name' }
+  }
+
   const supabase = await createClient()
 
   let pin = ''
   let isUnique = false
   for (let attempts = 0; attempts < 100 && !isUnique; attempts++) {
-    pin = String(Math.floor(Math.random() * 10000)).padStart(4, '0')
+    // Cryptographically random (Math.random is predictable).
+    pin = String(randomInt(0, 10000)).padStart(4, '0')
     const { data: existing } = await supabase
       .from('teacher_accounts')
       .select('id')
@@ -327,9 +378,11 @@ export async function createTeacherAccount(
     .from('teacher_accounts')
     .insert([{
       school_id: schoolId,
-      email: email.toLowerCase(),
-      first_name: firstName,
-      last_name: lastName || '',
+      email: email.trim().toLowerCase(),
+      first_name: firstName.trim(),
+      last_name: (lastName || '').trim(),
+      phone_number: typeof phoneNumber === 'string' && phoneNumber.trim() ? phoneNumber.trim().slice(0, 20) : null,
+      is_active: true,
       pin,
     }])
     .select('id')
@@ -339,9 +392,10 @@ export async function createTeacherAccount(
     if (error.message.includes('unique')) {
       return { success: false, error: 'This email is already registered' }
     }
-    return { success: false, error: error.message }
+    return { success: false, error: 'Could not create the teacher account' }
   }
 
+  await logActivity({ schoolId, action: 'teacher_created', details: `Created teacher account for ${firstName.trim()} ${(lastName || '').trim()}`.trim(), actor: 'School admin' })
   return { success: true, teacher: { id: data.id, pin } }
 }
 
@@ -367,26 +421,53 @@ export async function getTeacherPinsForSchool(schoolId: string): Promise<Record<
   return result
 }
 
-/** Mirrors getTeacherPinsForSchool - admin-portal's "Access & Passwords" page
- * legitimately shows each class's current password in a table, gated by the
- * same admin_auth cookie the rest of the admin portal requires. */
-export async function getClassPasswordsForSchool(schoolId: string): Promise<Record<string, string | null>> {
+/** Whether each class has a password. Passwords are stored hashed, so they
+ * can no longer be displayed; an admin sets a new one instead of looking up
+ * the old one. Admin of that school only. */
+export async function getClassPasswordsForSchool(schoolId: string): Promise<Record<string, boolean>> {
   if (!(await checkAdminAuth(schoolId))) return {}
   const supabase = await createClient()
   const { data } = await supabase
     .from('classes')
     .select('id, password')
     .eq('school_id', schoolId)
-  const result: Record<string, string | null> = {}
-  for (const row of data || []) result[row.id] = row.password
+  const result: Record<string, boolean> = {}
+  for (const row of data || []) result[row.id] = !!row.password
   return result
 }
 
+/** Admin portal "Access & Passwords": set a class password (stored hashed). */
+export async function setClassPassword(classId: string, newPassword: string): Promise<{ success: boolean; error?: string }> {
+  if (!UUID_RE.test(classId)) return { success: false, error: 'Class not found' }
+  if (typeof newPassword !== 'string' || newPassword.trim().length < 4 || newPassword.length > MAX_SECRET_LENGTH) {
+    return { success: false, error: 'Password must be at least 4 characters' }
+  }
+  const supabase = await createClient()
+  const { data: cls } = await supabase.from('classes').select('school_id').eq('id', classId).single()
+  if (!cls || !(await checkAdminAuth(cls.school_id))) {
+    return { success: false, error: 'Please log in as the school admin again.' }
+  }
+  const { data, error } = await supabase
+    .from('classes')
+    .update({ password: await hashPassword(newPassword.trim()) })
+    .eq('id', classId)
+    .select('id')
+  if (error || !data || data.length === 0) return { success: false, error: 'Failed to update password' }
+  await logActivity({ schoolId: cls.school_id, classId, action: 'class_password_changed', details: 'Class password changed', actor: 'School admin' })
+  return { success: true }
+}
+
 export async function setupTeacherPassword(classId: string, password: string, confirmPassword: string): Promise<{ success: boolean; error?: string; teacher_id?: string }> {
+  if (!UUID_RE.test(classId)) {
+    return { success: false, error: "Class not found" }
+  }
   if (password !== confirmPassword) {
     return { success: false, error: "Passwords do not match" }
   }
-  
+
+  if (password.length > MAX_SECRET_LENGTH) {
+    return { success: false, error: "Password is too long" }
+  }
   if (password.length < 6) {
     return { success: false, error: "Password must be at least 6 characters" }
   }
@@ -408,29 +489,37 @@ export async function setupTeacherPassword(classId: string, password: string, co
     return { success: false, error: "Password already set. Contact admin to reset." }
   }
   
-  // Set the password
-  const passwordHash = simpleHash(password)
-  const { error } = await supabase
+  // Set the password (bcrypt). The "password IS NULL" condition makes this
+  // first-time setup atomic: if two people race, only the first one wins.
+  const { data: updated, error } = await supabase
     .from("classes")
-    .update({ password: passwordHash })
+    .update({ password: await hashPassword(password) })
     .eq("id", classId)
-  
+    .is("password", null)
+    .select("id")
+
   if (error) {
     return { success: false, error: "Failed to set password" }
   }
-  
+  if (!updated || updated.length === 0) {
+    return { success: false, error: "Password already set. Contact admin to reset." }
+  }
+
   // Get the actual teacher ID for this class
-  const { data: teacher } = await supabase
-    .from('teacher_accounts')
-    .select('id')
-    .ilike('first_name', (classData.teacher_name || '').split(' ')[0])
-    .eq('school_id', classData.school_id)
-    .single()
-  
+  const firstName = (classData.teacher_name || '').split(' ')[0]
+  const { data: teacher } = firstName
+    ? await supabase
+        .from('teacher_accounts')
+        .select('id')
+        .ilike('first_name', firstName)
+        .eq('school_id', classData.school_id)
+        .single()
+    : { data: null }
+
   const teacherId = teacher?.id || classId
-  
+
   // Set auth cookie
-  if (!(await setAuthCookie(CLASS_COOKIE, { role: "class", classId, schoolId: classData?.school_id ?? null }))) {
+  if (!(await setAuthCookie(CLASS_COOKIE, { role: "class", classId, schoolId: classData.school_id ?? null, teacherId: teacher?.id ?? null }))) {
     return { success: false, error: LOGIN_NOT_CONFIGURED }
   }
 
@@ -485,36 +574,43 @@ export async function logoutAdmin(): Promise<void> {
   cookieStore.delete(ADMIN_COOKIE)
 }
 
-export async function changeAdminPassword(currentPassword: string, newPassword: string, schoolId?: string): Promise<{ success: boolean; error?: string }> {
-  const supabase = await createClient()
+const MIN_ADMIN_PASSWORD = 6
 
-  if (newPassword.length < 4) {
-    return { success: false, error: "New password must be at least 4 characters" }
+export async function changeAdminPassword(currentPassword: string, newPassword: string, schoolId?: string): Promise<{ success: boolean; error?: string }> {
+  // The school comes from the caller's own admin login. The old fallback
+  // (".limit(1)") changed an ARBITRARY school's password when no schoolId
+  // was passed.
+  const auth = await readAuthCookie(ADMIN_COOKIE)
+  const ownSchool = auth?.role === "admin" ? auth.schoolId : null
+  const targetSchool = schoolId ?? ownSchool
+  if (!targetSchool || targetSchool !== ownSchool) {
+    return { success: false, error: "Please log in as the school admin again." }
+  }
+  if (typeof newPassword !== "string" || newPassword.length < MIN_ADMIN_PASSWORD || newPassword.length > MAX_SECRET_LENGTH) {
+    return { success: false, error: `New password must be ${MIN_ADMIN_PASSWORD} to ${MAX_SECRET_LENGTH} characters` }
   }
 
-  // Verify current password against school_credentials.admin_password
-  const query = schoolId
-    ? supabase.from("school_credentials").select("school_id, admin_password").eq("school_id", schoolId).single()
-    : supabase.from("school_credentials").select("school_id, admin_password").limit(1).single()
-
-  const { data: credData, error: fetchErr } = await query
+  const supabase = await createClient()
+  const { data: credData, error: fetchErr } = await supabase
+    .from("school_credentials")
+    .select("school_id, admin_password")
+    .eq("school_id", targetSchool)
+    .single()
   if (fetchErr || !credData) {
     return { success: false, error: "School not found" }
   }
 
-  if (currentPassword !== credData.admin_password) {
+  if (!(await verifyStoredPassword(currentPassword, credData.admin_password)).ok) {
     return { success: false, error: "Current password is incorrect" }
   }
 
   const { error } = await supabase
     .from("school_credentials")
-    .update({ admin_password: newPassword })
-    .eq("school_id", credData.school_id)
-
+    .update({ admin_password: await hashPassword(newPassword) })
+    .eq("school_id", targetSchool)
   if (error) {
     return { success: false, error: "Failed to update password" }
   }
-
   return { success: true }
 }
 
@@ -526,10 +622,14 @@ export async function setSchoolAdminPassword(schoolId: string, newPassword: stri
   if (!(await checkSuperAdminAuth())) {
     return { success: false, error: "Not authorized" }
   }
+  if (!UUID_RE.test(schoolId)) return { success: false, error: "School not found" }
+  if (typeof newPassword !== "string" || newPassword.length < MIN_ADMIN_PASSWORD || newPassword.length > MAX_SECRET_LENGTH) {
+    return { success: false, error: `Password must be ${MIN_ADMIN_PASSWORD} to ${MAX_SECRET_LENGTH} characters` }
+  }
   const supabase = await createClient()
   const { error } = await supabase
     .from("school_credentials")
-    .upsert({ school_id: schoolId, admin_password: newPassword }, { onConflict: "school_id" })
+    .upsert({ school_id: schoolId, admin_password: await hashPassword(newPassword) }, { onConflict: "school_id" })
   if (error) {
     return { success: false, error: error.message }
   }
@@ -537,36 +637,45 @@ export async function setSchoolAdminPassword(schoolId: string, newPassword: stri
 }
 
 /** app/setup-school's onboarding flow setting the brand-new school's initial
- * admin password, right after creating the schools row itself (client-side,
- * unchanged) - school_credentials has no anon INSERT grant, so this has to
- * go through a server action even for a school that didn't exist a moment
- * ago. */
+ * admin password, right after creating the schools row. Anyone may call it
+ * (onboarding is public), so it only works for a school created in the last
+ * hour that has NO credentials yet: otherwise anyone could set the admin
+ * password of an older school that predates school_credentials. */
 export async function createSchoolCredentials(schoolId: string, adminPassword: string): Promise<{ success: boolean; error?: string }> {
+  if (!UUID_RE.test(schoolId)) return { success: false, error: "School not found" }
+  if (typeof adminPassword !== "string" || adminPassword.length < MIN_ADMIN_PASSWORD || adminPassword.length > MAX_SECRET_LENGTH) {
+    return { success: false, error: `Password must be ${MIN_ADMIN_PASSWORD} to ${MAX_SECRET_LENGTH} characters` }
+  }
   const supabase = await createClient()
+  const { data: school } = await supabase.from("schools").select("id, created_at").eq("id", schoolId).single()
+  if (!school) return { success: false, error: "School not found" }
+  const ageMs = Date.now() - new Date(school.created_at).getTime()
+  if (!(ageMs >= 0 && ageMs < 60 * 60 * 1000)) {
+    return { success: false, error: "This school is already set up. Ask ShuleTech support to reset the admin password." }
+  }
+  // insert (not upsert): fails if credentials already exist
   const { error } = await supabase
     .from("school_credentials")
-    .insert({ school_id: schoolId, admin_password: adminPassword })
+    .insert({ school_id: schoolId, admin_password: await hashPassword(adminPassword) })
   if (error) {
-    return { success: false, error: error.message }
+    return { success: false, error: "Could not save the admin password." }
   }
   return { success: true }
 }
 
 /** admin-portal's own "Access & Passwords" page setting a new admin
- * password for the school it's already authenticated into - gated by the
- * same admin_auth cookie the portal itself requires (checkAdminAuth),
- * unlike setSchoolAdminPassword above which is super-admin only. */
+ * password for the school it's already authenticated into. */
 export async function updateAdminPasswordForCurrentSchool(schoolId: string, newPassword: string): Promise<{ success: boolean; error?: string }> {
   if (!(await checkAdminAuth(schoolId))) {
     return { success: false, error: "Not authorized" }
   }
-  if (newPassword.length < 4) {
-    return { success: false, error: "Password must be at least 4 characters" }
+  if (typeof newPassword !== "string" || newPassword.length < MIN_ADMIN_PASSWORD || newPassword.length > MAX_SECRET_LENGTH) {
+    return { success: false, error: `Password must be ${MIN_ADMIN_PASSWORD} to ${MAX_SECRET_LENGTH} characters` }
   }
   const supabase = await createClient()
   const { error } = await supabase
     .from("school_credentials")
-    .upsert({ school_id: schoolId, admin_password: newPassword }, { onConflict: "school_id" })
+    .upsert({ school_id: schoolId, admin_password: await hashPassword(newPassword) }, { onConflict: "school_id" })
   if (error) {
     return { success: false, error: error.message }
   }
@@ -586,9 +695,15 @@ export async function verifySuperAdminPassword(password: string): Promise<{ succ
     console.error('[auth] SUPER_ADMIN_PASSWORD is not configured')
     return { success: false, error: "Super-admin login is not configured. Set SUPER_ADMIN_PASSWORD." }
   }
-  if (password !== expected) {
+  const limitKey = `super:${await clientIp()}`
+  if (await isLockedOut(limitKey, LIMITS.superAdmin)) {
+    return { success: false, error: LOCKED_OUT_MESSAGE }
+  }
+  if (typeof password !== "string" || !(await verifyStoredPassword(password, expected)).ok) {
+    await recordFailure(limitKey)
     return { success: false, error: "Invalid password" }
   }
+  await clearFailures(limitKey)
   if (!(await setAuthCookie(SUPER_ADMIN_COOKIE, { role: "super_admin" }))) {
     return { success: false, error: LOGIN_NOT_CONFIGURED }
   }
@@ -657,11 +772,18 @@ export async function resetClassPassword(classId: string): Promise<{ success: bo
 }
 
 export async function getClassesForPasswordManagement(): Promise<{ id: string; name: string; hasPassword: boolean }[]> {
+  // Was unauthenticated and returned every school's classes. Now: the
+  // logged-in admin's own school only.
+  const auth = await readAuthCookie(ADMIN_COOKIE)
+  const schoolId = auth?.role === "admin" ? auth.schoolId : null
+  if (!schoolId) return []
+
   const supabase = await createClient()
-  
+
   const { data } = await supabase
     .from("classes")
     .select("id, name, password")
+    .eq("school_id", schoolId)
     .order("display_order")
   
   return (data || []).map(c => ({

@@ -3,8 +3,10 @@
 import React from "react"
 import { useEffect, useState, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { getActivityLogs } from '@/app/actions/activity'
 import { useClass } from '@/lib/class-context'
 import { useSchool } from '@/lib/school-context'
+import { addLearners, updateLearner, deleteLearner, moveLearners } from '@/app/actions/learners'
 import { Plus, Trash2, Edit2, X, Save, ArrowUpCircle, CheckSquare, Square, Upload, Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
@@ -120,13 +122,9 @@ export default function LearnersPage() {
       if (learnersData) setLearners(learnersData)
 
       // Fetch recent promotions (within 15 days) - get from activity logs
-      const fifteenDaysAgo = new Date(Date.now() - 15 * 24 * 60 * 60 * 1000).toISOString()
-      const { data: recentPromotionLogs } = await supabase
-        .from('activity_logs')
-        .select('details, created_at')
-        .eq('action', 'promote_students')
-        .gte('created_at', fifteenDaysAgo)
-        .order('created_at', { ascending: false })
+      const recentPromotionLogs = currentSchool?.id
+        ? await getActivityLogs(currentSchool.id, { action: 'promote_students', sinceDays: 15, viaClassId: currentClass.id, limit: 200 })
+        : []
       
       if (recentPromotionLogs && recentPromotionLogs.length > 0) {
         const recentPromoMap = new Map<string, string>()
@@ -148,12 +146,9 @@ export default function LearnersPage() {
       // Fetch learners who were promoted from this class to see promotion history
       // These are learners whose class_id is NOT the current class but who previously had this class_id
       // We'll fetch all activity logs for promotions from this class
-      const { data: promotionLogs } = await supabase
-        .from('activity_logs')
-        .select('details')
-        .eq('action', 'promote_students')
-        .ilike('details', `%from ${currentClass.name}%`)
-        .limit(100)
+      const promotionLogs = currentSchool?.id
+        ? await getActivityLogs(currentSchool.id, { action: 'promote_students', viaClassId: currentClass.id, detailsContains: `from ${currentClass.name}`, limit: 100 })
+        : []
       
       if (promotionLogs && promotionLogs.length > 0) {
         // Extract learner counts from promotion records to show they've been promoted
@@ -237,24 +232,15 @@ export default function LearnersPage() {
 
     setIsPromoting(true)
     try {
-      const { error } = await supabase
-        .from('learners')
-        .update({ class_id: targetClassId })
-        .in('id', selectedLearners)
+      if (!currentClass) return
+      const result = await moveLearners(currentClass.id, selectedLearners, targetClassId)
+      if (!result.success) {
+        alert(result.error || 'Failed to promote students. Please try again.')
+        return
+      }
 
-      if (error) throw error
-
-      // Log activity with teacher PIN and track recently promoted learners
+      // Track recently promoted learners (the move is logged on the server)
       const now = new Date().toISOString()
-      const teacherPin = typeof window !== 'undefined' ? localStorage.getItem('teacher_pin') : null
-      await supabase.from('activity_logs').insert({
-        school_id: currentSchool?.id,
-        class_id: currentClass?.id,
-        teacher_pin: teacherPin,
-        action: 'promote_students',
-        details: `Promoted ${selectedLearners.length} students from ${currentClass?.name} to ${targetClass.name}. Learners: ${selectedLearners.join(', ')}`,
-        performed_by: teacherPin || 'Teacher'
-      })
 
       // Update recent promotions state to show badges for 15 days
       const updatedRecentPromotions = new Map(recentPromotions)
@@ -340,29 +326,18 @@ export default function LearnersPage() {
         }
       }
 
-      const learnerData = {
+      const result = await addLearners(currentClass.id, [{
         name: name.trim(),
         admission_number: assessmentNumber.trim() || null,
         gender: selectedGender || null,
         parent_phone: parentPhone.trim() || null,
         birth_cert_number: birthCertNumber.trim() || null,
-        class_id: currentClass.id,
-        school_id: currentSchool?.id,
+      }])
+      if (!result.success) {
+        alert(`Error adding learner: ${result.error}`)
+        return
       }
-      
-      const { data, error } = await supabase.from('learners').insert([learnerData]).select()
-
-      if (error) {
-        // Check if it's a missing column error
-        if (error.message && error.message.includes('column')) {
-          alert(`Database schema issue: ${error.message}\n\nPlease contact support or run the database migration script.`)
-        } else if (error.message && error.message.includes('permission')) {
-          alert(`Permission error: ${error.message}\n\nPlease ensure you have selected a valid school and class.`)
-        } else {
-          alert(`Error adding learner: ${error.message}`)
-        }
-        throw error
-      }
+      const data = result.learners
       
       if (data) {
         setLearners([...learners, data[0]])
@@ -384,8 +359,11 @@ export default function LearnersPage() {
     if (!confirm('Are you sure you want to delete this learner?')) return
 
     try {
-      const { error } = await supabase.from('learners').delete().eq('id', learnerId)
-      if (error) throw error
+      const result = await deleteLearner(learnerId)
+      if (!result.success) {
+        alert(result.error || 'Could not delete the learner')
+        return
+      }
       setLearners(learners.filter((l) => l.id !== learnerId))
     } catch (error) {
       console.error('Error deleting learner:', error)
@@ -415,18 +393,17 @@ export default function LearnersPage() {
 
     setIsUpdating(true)
     try {
-      const { error } = await supabase
-        .from('learners')
-        .update({
-          name: editName.trim(),
-          admission_number: editAssessmentNumber.trim() || null,
-          gender: editGender || null,
-          parent_phone: editParentPhone.trim() || null,
-          birth_cert_number: editBirthCertNumber.trim() || null,
-        })
-        .eq('id', learnerId)
-
-      if (error) throw error
+      const result = await updateLearner(learnerId, {
+        name: editName.trim(),
+        admission_number: editAssessmentNumber.trim() || null,
+        gender: editGender || null,
+        parent_phone: editParentPhone.trim() || null,
+        birth_cert_number: editBirthCertNumber.trim() || null,
+      })
+      if (!result.success) {
+        alert(result.error || 'Could not update the learner')
+        return
+      }
 
       setLearners(learners.map(l => 
         l.id === learnerId 
@@ -680,9 +657,10 @@ export default function LearnersPage() {
 
       // Insert new learners
       if (learnersToAdd.length > 0) {
-        const { data: newData, error: insertError } = await supabase.from('learners').insert(learnersToAdd).select()
-        if (insertError) {
-          setImportMessage({ type: 'error', text: `Insert failed: ${insertError.message}. Check gender values are M/F and other fields are valid.` })
+        const addResult = await addLearners(currentClass!.id, learnersToAdd)
+        const newData = addResult.learners
+        if (!addResult.success) {
+          setImportMessage({ type: 'error', text: `Insert failed: ${addResult.error}. Check gender values are M/F and other fields are valid.` })
           setIsImporting(false)
           return
         }
@@ -695,8 +673,9 @@ export default function LearnersPage() {
       // Update existing learners with missing data
       if (learnersToUpdate.length > 0) {
         for (const updateData of learnersToUpdate) {
-          const { error: updateError } = await supabase.from('learners').update(updateData).eq('id', updateData.id)
-          if (!updateError) {
+          const { id: updateId, ...updateFields } = updateData
+          const updateResult = await updateLearner(updateId, updateFields)
+          if (updateResult.success) {
             updateCount++
             // Update local state
             setLearners(prev => prev.map(l => l.id === updateData.id ? { ...l, ...updateData } : l))

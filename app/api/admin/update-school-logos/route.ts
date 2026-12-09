@@ -1,7 +1,12 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextRequest, NextResponse } from 'next/server'
+import { isSuperAdmin } from '@/lib/server/access'
 
 export async function POST(request: NextRequest) {
+  // SECURITY: lists every school; super admin only (was public).
+  if (!(await isSuperAdmin())) {
+    return NextResponse.json({ error: 'Not authorized' }, { status: 401 })
+  }
   try {
     const supabase = createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL || '',

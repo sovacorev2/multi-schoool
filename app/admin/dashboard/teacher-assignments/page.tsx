@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic'
 
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { addTeacherAssignment, removeTeacherAssignment } from '@/app/actions/teacher-assignments'
 import { useSchool } from '@/lib/school-context'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -159,21 +160,9 @@ export default function TeacherAssignmentsPage() {
         throw new Error('Please select a teacher and class')
       }
 
-      const { error: err } = await supabase
-        .from('teacher_assignments')
-        .insert([{
-          school_id: currentSchool?.id,
-          user_id: formData.teacher_id,
-          class_id: formData.class_id,
-          subject_id: formData.subject_id || null,
-        }])
-
-      if (err) {
-        if (err.message.includes('unique')) {
-          throw new Error('This teacher is already assigned to this class/subject')
-        }
-        throw err
-      }
+      if (!currentSchool) throw new Error('No school selected')
+      const result = await addTeacherAssignment(currentSchool.id, formData.teacher_id, formData.class_id, formData.subject_id || null)
+      if (!result.success) throw new Error(result.error || 'Failed to add assignment')
 
       const teacher = teachers.find(t => t.id === formData.teacher_id)
       const classItem = classes.find(c => c.id === formData.class_id)
@@ -194,12 +183,8 @@ export default function TeacherAssignmentsPage() {
     if (!confirm('Remove this assignment?')) return
 
     try {
-      const { error: err } = await supabase
-        .from('teacher_assignments')
-        .delete()
-        .eq('id', id)
-
-      if (err) throw err
+      const result = await removeTeacherAssignment(id)
+      if (!result.success) throw new Error(result.error || 'Failed to delete assignment')
       setSuccess('Assignment removed')
       await fetchData()
     } catch (err) {

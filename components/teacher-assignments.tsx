@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { addTeacherAssignment, removeTeacherAssignment } from '@/app/actions/teacher-assignments'
 import { useSchool } from '@/lib/school-context'
 
 interface Teacher {
@@ -107,14 +108,9 @@ export function TeacherAssignments() {
     }
 
     try {
-      const { error } = await supabase.from('teacher_assignments').insert({
-        school_id: currentSchool?.id,
-        user_id: selectedTeacher,
-        class_id: selectedClass,
-        subject_id: selectedSubject === 'all' ? null : selectedSubject,
-      })
-
-      if (error) throw error
+      if (!currentSchool) throw new Error('No school selected')
+      const result = await addTeacherAssignment(currentSchool.id, selectedTeacher, selectedClass, selectedSubject === 'all' ? null : selectedSubject)
+      if (!result.success) throw new Error(result.error)
 
       setMessage({ type: 'success', text: 'Assignment added successfully' })
       setSelectedTeacher('')
@@ -129,12 +125,8 @@ export function TeacherAssignments() {
 
   async function removeAssignment(assignmentId: string) {
     try {
-      const { error } = await supabase
-        .from('teacher_assignments')
-        .update({ is_active: false })
-        .eq('id', assignmentId)
-
-      if (error) throw error
+      const result = await removeTeacherAssignment(assignmentId, 'deactivate')
+      if (!result.success) throw new Error(result.error)
 
       setMessage({ type: 'success', text: 'Assignment removed' })
       await fetchData()

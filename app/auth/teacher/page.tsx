@@ -146,7 +146,7 @@ export default function TeacherAuthPage() {
       }
 
       // Verify PIN using server action
-      const result = await verifyTeacherPin(pin)
+      const result = await verifyTeacherPin(pin, classId!)
       
       if (!result.success) {
         setError(result.error || "PIN verification failed")

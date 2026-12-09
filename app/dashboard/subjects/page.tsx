@@ -4,6 +4,7 @@ import React from "react"
 
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { addSubject, renameSubject, deleteSubject } from '@/app/actions/subjects'
 import { useClass } from '@/lib/class-context'
 import { Plus, Trash2, Edit2 } from 'lucide-react'
 import type { Subject } from '@/lib/types'
@@ -121,20 +122,13 @@ export default function SubjectsPage() {
 
     setIsSubmitting(true)
     try {
-      const { data, error } = await supabase
-        .from('subjects')
-        .insert([
-          {
-            name: subjectName.trim().toUpperCase(),
-            class_id: currentClass.id,
-            is_custom: true,
-          },
-        ])
-        .select()
-
-      if (error) throw error
-      if (data) {
-        setSubjects([...subjects, data[0]])
+      const result = await addSubject(currentClass.id, subjectName)
+      if (!result.success) {
+        alert(result.error || 'Could not add the subject')
+        return
+      }
+      if (result.subject) {
+        setSubjects([...subjects, result.subject])
         setSubjectName('')
       }
     } catch (error) {
@@ -148,8 +142,11 @@ export default function SubjectsPage() {
     if (!confirm('Are you sure you want to delete this subject?')) return
 
     try {
-      const { error } = await supabase.from('subjects').delete().eq('id', subjectId)
-      if (error) throw error
+      const result = await deleteSubject(subjectId)
+      if (!result.success) {
+        alert(result.error || 'Could not delete the subject')
+        return
+      }
       setSubjects(subjects.filter((s) => s.id !== subjectId))
     } catch (error) {
       console.error('Error deleting subject:', error)
@@ -167,14 +164,11 @@ export default function SubjectsPage() {
 
     setIsSubmitting(true)
     try {
-      const { error } = await supabase
-        .from('subjects')
-        .update({
-          name: editingName.trim().toUpperCase(),
-        })
-        .eq('id', editingSubject.id)
-
-      if (error) throw error
+      const result = await renameSubject(editingSubject.id, editingName)
+      if (!result.success) {
+        alert(result.error || 'Could not rename the subject')
+        return
+      }
 
       setSubjects(
         subjects.map((s) =>

@@ -106,17 +106,16 @@ export default function TeacherPINLogin() {
         schoolId: schoolId,
         schoolName: schoolName,
         schoolCode: schoolCode,
-        pin: pin,
         assignments: enrichedAssignments,
         loginTime: new Date().toISOString(),
       }
 
       localStorage.setItem('teacher_session', JSON.stringify(session))
-      localStorage.setItem('teacher_pin', pin)
 
       // CRITICAL: Clear any stale admin bypass flag so PIN teachers are never
       // treated as admin (which would skip subject restrictions).
       localStorage.removeItem('success_academy_admin_bypass')
+      localStorage.removeItem('teacher_pin') // older versions stored the PIN here
 
       // Redirect to teacher dashboard
       router.push('/teacher/dashboard')

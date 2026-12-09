@@ -88,13 +88,11 @@ export default function TeacherLoginPage() {
           email: teacher.email,
           schoolId: schoolId,
           schoolCode: selectedSchool?.code,
-          pin: pin,
           assignments: enrichedAssignments,
           loginTime: new Date().toISOString(),
         }
 
         localStorage.setItem('teacher_session', JSON.stringify(session))
-        localStorage.setItem('teacher_pin', pin)
         localStorage.setItem('current_school_id', schoolId)
         localStorage.setItem('current_school_name', schoolInfo?.name || 'Shuletech')
 

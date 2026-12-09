@@ -11,13 +11,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Lock, GraduationCap, Shield, Save } from 'lucide-react'
 import type { Class } from '@/lib/types'
 import { sortClasses } from '../_shared/utils'
-import { updateAdminPasswordForCurrentSchool, getClassPasswordsForSchool } from '@/app/actions/auth'
-import { updateClass } from '@/app/actions/admin-writes'
+import { updateAdminPasswordForCurrentSchool, getClassPasswordsForSchool, setClassPassword } from '@/app/actions/auth'
 
 export default function AccessPasswordsPage() {
   const { currentSchool } = useSchool()
 
   const [classes, setClasses] = useState<Class[]>([])
+  // Passwords are stored hashed, so they can be replaced but never shown.
+  const [hasPassword, setHasPassword] = useState<Record<string, boolean>>({})
   const [isLoading, setIsLoading] = useState(true)
   const [classPasswords, setClassPasswords] = useState<{ [key: string]: string }>({})
   const [newAdminPassword, setNewAdminPassword] = useState('')
@@ -28,14 +29,12 @@ export default function AccessPasswordsPage() {
     if (!currentSchool) return
     setIsLoading(true)
     const supabase = createClient()
-    // classes_public excludes the password column - the "Current Password"
-    // column below is filled in separately via a gated server action, since
-    // this page's own display of it is the one legitimate need for it.
-    const [{ data }, passwordsById] = await Promise.all([
+    const [{ data }, passwordSet] = await Promise.all([
       supabase.from('classes_public').select('*').eq('school_id', currentSchool.id).order('display_order'),
       getClassPasswordsForSchool(currentSchool.id),
     ])
-    if (data) setClasses(sortClasses(data.map((c: any) => ({ ...c, password: passwordsById[c.id] ?? null })) as Class[]))
+    if (data) setClasses(sortClasses(data as Class[]))
+    setHasPassword(passwordSet)
     setIsLoading(false)
   }, [currentSchool?.id])
 
@@ -45,14 +44,14 @@ export default function AccessPasswordsPage() {
     const newPassword = classPasswords[classId]
     if (!newPassword || !newPassword.trim()) return
 
-    const result = await updateClass(classId, { password: newPassword.trim() })
+    const result = await setClassPassword(classId, newPassword.trim())
 
     if (!result.success) {
       alert(`Failed to update password: ${result.error}`)
     } else {
       setPasswordUpdateSuccess('Password updated for class successfully!')
       setClassPasswords(prev => ({ ...prev, [classId]: '' }))
-      setClasses(prev => prev.map(c => c.id === classId ? { ...c, password: newPassword.trim() } : c))
+      setHasPassword(prev => ({ ...prev, [classId]: true }))
       setTimeout(() => setPasswordUpdateSuccess(''), 3000)
     }
   }
@@ -87,7 +86,7 @@ export default function AccessPasswordsPage() {
           <Lock className="w-5 h-5" />
           Manage Passwords
         </CardTitle>
-        <CardDescription>Set or change passwords for classes and admin access</CardDescription>
+        <CardDescription>Set or change passwords for classes and admin access. Passwords are stored securely (one-way hashed), so they cannot be displayed: give teachers the new password when you set it.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
         {passwordUpdateSuccess && (
@@ -111,7 +110,7 @@ export default function AccessPasswordsPage() {
                 <thead className="bg-gray-100">
                   <tr>
                     <th className="p-3 text-left">Class</th>
-                    <th className="p-3 text-left">Current Password</th>
+                    <th className="p-3 text-left">Password</th>
                     <th className="p-3 text-left">New Password</th>
                     <th className="p-3 text-left">Action</th>
                   </tr>
@@ -121,9 +120,9 @@ export default function AccessPasswordsPage() {
                     <tr key={c.id} className="border-t">
                       <td className="p-3 font-medium">{c.name}</td>
                       <td className="p-3">
-                        <code className="bg-gray-100 px-2 py-1 rounded text-sm">
-                          {c.password || 'Not set'}
-                        </code>
+                        <span className={`px-2 py-1 rounded text-xs font-medium ${hasPassword[c.id] ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}`}>
+                          {hasPassword[c.id] ? 'Set' : 'Not set'}
+                        </span>
                       </td>
                       <td className="p-3">
                         <Input

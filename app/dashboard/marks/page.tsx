@@ -37,6 +37,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { ClipboardList, Plus, Save, AlertCircle, Lock, Unlock, Clock, Check, Loader2 } from "lucide-react";
 import type { ExamType, Subject, Learner, Mark } from "@/lib/types";
 import { getStoredTeacherId } from "@/lib/teacher-permissions";
+import { saveMarks, logMarksSubmitted, createExamSession, lockExpiredSessions } from "@/app/actions/marks";
 
 
 
@@ -85,61 +86,28 @@ function isExamEditable(session: SessionWithExamType): { editable: boolean; reas
   return { editable: true, reason: "" };
 }
   
-// Helper to auto-lock sessions when deadline passes and update state
+// Auto-lock sessions whose deadline has passed. The browser only notices it;
+// the server re-checks the deadlines and does the locking (and the audit log).
 async function autoLockExpiredSessions(
+  classId: string | undefined,
   sessions: SessionWithExamType[],
   setSessions: (sessions: SessionWithExamType[]) => void
 ) {
-  const supabase = createClient();
+  if (!classId) return;
   const now = new Date();
-  const updatedSessions: SessionWithExamType[] = [];
+  const anyExpired = sessions.some(
+    (s) => s.deadline_datetime && !s.is_locked && new Date(s.deadline_datetime) < now
+  );
+  if (!anyExpired) return;
 
-  for (const session of sessions) {
-    if (
-      session.deadline_datetime &&
-      !session.is_locked &&
-      new Date(session.deadline_datetime) < now
-    ) {
-      const { error } = await supabase
-        .from("sessions")
-        .update({
-          is_locked: true,
-          locked_at: now.toISOString(),
-          locked_by: "System - Deadline",
-        })
-        .eq("id", session.id);
-
-      if (!error) {
-        // Log the auto-lock with teacher PIN and class ID
-        const teacherPin = typeof window !== 'undefined' ? localStorage.getItem('teacher_pin') : null
-        await supabase.from("activity_logs").insert({
-          school_id: currentSchool?.id,
-          class_id: session.class_id,
-          teacher_pin: teacherPin,
-          action: "deadline_auto_locked",
-          details: `Session auto-locked: ${session.exam_types?.name} - Deadline: ${session.deadline_datetime}`,
-          performed_by: "System",
-        });
-
-        // Update local state
-        updatedSessions.push({
-          ...session,
-          is_locked: true,
-          locked_at: now.toISOString(),
-          locked_by: "System - Deadline",
-        });
-      } else {
-        updatedSessions.push(session);
-      }
-    } else {
-      updatedSessions.push(session);
-    }
-  }
-
-  // Update state with locked sessions
-  if (updatedSessions.length > 0) {
-    setSessions(updatedSessions);
-  }
+  const { lockedIds, lockedAt } = await lockExpiredSessions(classId);
+  if (lockedIds.length === 0) return;
+  const locked = new Set(lockedIds);
+  setSessions(
+    sessions.map((s) =>
+      locked.has(s.id) ? { ...s, is_locked: true, locked_at: lockedAt, locked_by: "System - Deadline" } : s
+    )
+  );
 }
 
 export default function MarksPage() {
@@ -161,9 +129,13 @@ export default function MarksPage() {
   // subject_id -> ISO deadline string. Lets an admin grant one subject's teacher a
   // different deadline than the rest of the class (set via admin-portal Overview).
   const [subjectDeadlineOverrides, setSubjectDeadlineOverrides] = useState<Record<string, string>>({});
+  const subjectDeadlineOverridesRef = useRef<Record<string, string>>({});
+  subjectDeadlineOverridesRef.current = subjectDeadlineOverrides;
 
   // Autosave state
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  // Why the last save was refused (shown next to "Save failed")
+  const [saveError, setSaveError] = useState<string | null>(null);
   const marksRef = useRef<Record<string, Record<string, number | null>>>({});
   const pendingMarksRef = useRef<Map<string, { learnerId: string; subjectId: string }>>(new Map());
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -260,7 +232,7 @@ export default function MarksPage() {
     
     // Auto-lock expired sessions on initial load
     if (fetchedSessions.length > 0) {
-      await autoLockExpiredSessions(fetchedSessions, (updatedSessions) => {
+      await autoLockExpiredSessions(currentClass.id, fetchedSessions, (updatedSessions) => {
         fetchedSessions = updatedSessions;
       });
     }
@@ -294,13 +266,13 @@ export default function MarksPage() {
   useEffect(() => {
     const checkDeadlines = async () => {
       if (sessions.length > 0) {
-        await autoLockExpiredSessions(sessions, setSessions);
+        await autoLockExpiredSessions(currentClass?.id, sessions, setSessions);
       }
     };
 
     const interval = setInterval(checkDeadlines, 10000);
     return () => clearInterval(interval);
-  }, [sessions]);
+  }, [sessions, currentClass?.id]);
 
   // Keep a ref of the latest marks so autosave timers avoid stale closures
   useEffect(() => {
@@ -379,49 +351,17 @@ export default function MarksPage() {
   const handleCreateSession = async () => {
     if (!currentClass || !currentSchool || !newSession.exam_type_id || !newSession.term || !newSession.year) return;
 
-    const supabase = createClient();
-    const { data, error } = await supabase
-      .from("sessions")
-      .insert({
-        class_id: currentClass.id,
-        school_id: currentSchool.id,
-        exam_type_id: newSession.exam_type_id,
-        term: newSession.term,
-        year: parseInt(newSession.year),
-        is_locked: false,
-      })
-      .select("*, exam_types(*)")
-      .single();
-
-    if (error) {
-      alert("Error creating session: " + (error.message || "This session already exists!"));
+    const result = await createExamSession(
+      currentClass.id,
+      newSession.exam_type_id,
+      newSession.term,
+      parseInt(newSession.year)
+    );
+    if (!result.success || !result.session) {
+      alert("Error creating session: " + (result.error || "This session already exists!"));
       return;
     }
-
-    // Log the action with teacher PIN and class ID
-    let teacherPin = typeof window !== 'undefined' ? localStorage.getItem('teacher_pin') : null
-    
-    // If PIN not in localStorage, fetch from database
-    if (!teacherPin && typeof window !== 'undefined') {
-      const teacherId = localStorage.getItem('teacher_id')
-      if (teacherId) {
-        const { data: teacherData } = await supabase
-          .from('teacher_accounts_public')
-          .select('pin')
-          .eq('id', teacherId)
-          .single()
-        teacherPin = teacherData?.pin || null
-      }
-    }
-    
-    await supabase.from("activity_logs").insert({
-      school_id: currentSchool?.id,
-      class_id: currentClass?.id,
-      teacher_pin: teacherPin,
-      action: "session_created",
-      details: `Created session: ${examTypes.find(e => e.id === newSession.exam_type_id)?.name} - ${newSession.term} ${newSession.year} for ${currentClass.name}`,
-      performed_by: teacherPin || 'Unknown',
-    });
+    const data = result.session as SessionWithExamType;
 
     setSessions([data, ...sessions]);
     setSelectedSessionId(data.id);
@@ -503,15 +443,17 @@ export default function MarksPage() {
         }))
         .filter(m => m.score !== null && m.score !== undefined && m.score !== '');
 
-      const supabase = createClient();
-      const { error } = await supabase.from("marks").upsert(marksToUpsert, {
-        onConflict: "session_id,learner_id,subject_id",
-      });
+      const result = await saveMarks(
+        selectedSessionId,
+        marksToUpsert.map((m) => ({ learnerId: m.learner_id, subjectId: m.subject_id, score: Number(m.score) }))
+      );
 
-      if (error) {
-        console.error("[v0] Error saving marks:", error);
+      if (!result.success) {
+        console.error("[marks] Error saving marks:", result.error);
+        setSaveError(result.error || "Could not save marks");
         return false;
       }
+      setSaveError(null);
       // Bust the marks cache for this session so the marklist sees fresh data
       cacheInvalidate(`marks:${selectedSessionId}`)
       return true;
@@ -522,7 +464,8 @@ export default function MarksPage() {
   // Autosave the queued changes (triggered by the debounce timer)
   const autoSaveMarks = useCallback(async () => {
     const session = sessions.find((s) => s.id === selectedSessionId);
-    if (!session || !isExamEditable(session).editable) return;
+    const hasLiveOverride = Object.values(subjectDeadlineOverridesRef.current).some((d) => new Date(d) >= new Date());
+    if (!session || (!isExamEditable(session).editable && !hasLiveOverride)) return;
 
     const entries = Array.from(pendingMarksRef.current.values());
     if (entries.length === 0) return;
@@ -552,7 +495,8 @@ export default function MarksPage() {
     if (!selectedSession) return;
 
     const { editable, reason } = isExamEditable(selectedSession);
-    if (!editable) {
+    const hasLiveOverride = Object.values(subjectDeadlineOverridesRef.current).some((d) => new Date(d) >= new Date());
+    if (!editable && !hasLiveOverride) {
       alert(`Cannot save marks: ${reason}`);
       return;
     }
@@ -575,29 +519,9 @@ export default function MarksPage() {
       return;
     }
 
-    // Audit log only on manual save to avoid flooding activity_logs (extra I/O)
-    const supabase = createClient();
-    let teacherPin = typeof window !== "undefined" ? localStorage.getItem("teacher_pin") : null;
-    if (!teacherPin && typeof window !== "undefined") {
-      const teacherId = localStorage.getItem("teacher_id");
-      if (teacherId) {
-        const { data: teacherData } = await supabase
-          .from("teacher_accounts_public")
-          .select("pin")
-          .eq("id", teacherId)
-          .single();
-        teacherPin = teacherData?.pin || null;
-      }
-    }
-
-    await supabase.from("activity_logs").insert({
-      school_id: currentSchool?.id,
-      class_id: currentClass?.id,
-      teacher_pin: teacherPin,
-      action: "marks_submitted",
-      details: `Saved marks for ${currentClass.name} - ${selectedSession.exam_types?.name} ${selectedSession.term} ${selectedSession.year}`,
-      performed_by: teacherPin || "Unknown",
-    });
+    // Audit log only on manual save to avoid flooding activity_logs (extra I/O).
+    // Written on the server with the teacher's name (never their PIN).
+    await logMarksSubmitted(selectedSessionId);
 
     setIsSaving(false);
     setSaveStatus("saved");
@@ -651,7 +575,7 @@ export default function MarksPage() {
         </div>
         <div className="flex items-center gap-2">
           {selectedSession && anyEditable && (
-            <AutosaveStatus status={saveStatus} />
+            <AutosaveStatus status={saveStatus} error={saveError} />
           )}
         </div>
       </div>
@@ -987,7 +911,7 @@ export default function MarksPage() {
       {selectedSession && anyEditable && subjects.length > 0 && learners.length > 0 && (
         <div className="sticky bottom-0 z-10 -mx-4 border-t border-border bg-card/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-lg sm:border">
           <div className="flex items-center justify-between gap-4">
-            <AutosaveStatus status={saveStatus} />
+            <AutosaveStatus status={saveStatus} error={saveError} />
             <Button onClick={handleSaveMarks} disabled={isSaving} size="lg">
               <Save className="w-4 h-4 mr-2" />
               {isSaving ? "Saving..." : "Save Marks"}
@@ -1147,7 +1071,7 @@ function DeadlineTimer({ deadline, sessionName }: { deadline: Date; sessionName:
 }
 
 // Autosave Status Indicator Component
-function AutosaveStatus({ status }: { status: "idle" | "saving" | "saved" | "error" }) {
+function AutosaveStatus({ status, error }: { status: "idle" | "saving" | "saved" | "error"; error?: string | null }) {
   return (
     <div className="flex items-center gap-2 text-sm">
       {status === "idle" && (
@@ -1168,7 +1092,7 @@ function AutosaveStatus({ status }: { status: "idle" | "saving" | "saved" | "err
       {status === "error" && (
         <>
           <AlertCircle className="w-4 h-4 text-red-600" />
-          <span className="text-red-600">Save failed</span>
+          <span className="text-red-600">{error ? `Save failed: ${error}` : "Save failed"}</span>
         </>
       )}
     </div>

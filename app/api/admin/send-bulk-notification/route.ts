@@ -1,126 +1,87 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
+import { createClient } from '@/lib/supabase/server'
+import { getSchoolAdmin, isUuid, logActivity } from '@/lib/server/access'
+import { sendTextSms, normalizeKenyanMobile, SMS_MAX_LENGTH } from '@/lib/server/sms'
 
-const TEXTSMS_API_KEY = '80a942a47ec152bfc44f39181857fd37'
-const TEXTSMS_PARTNER_ID = '16593'
-const TEXTSMS_SHORTCODE = 'TextSMS'
+const MAX_CLASSES = 200
 
-async function sendSms(phone: string, message: string): Promise<boolean> {
-  try {
-    const raw = String(phone).replace(/[^0-9]/g, '')
-    const formatted = raw.startsWith('0') ? `254${raw.substring(1)}` : raw.startsWith('254') ? raw : `254${raw}`
-
-    const url = new URL('https://sms.textsms.co.ke/api/services/sendsms/')
-    url.searchParams.set('apikey', TEXTSMS_API_KEY)
-    url.searchParams.set('partnerID', TEXTSMS_PARTNER_ID)
-    url.searchParams.set('message', message)
-    url.searchParams.set('shortcode', TEXTSMS_SHORTCODE)
-    url.searchParams.set('mobile', formatted)
-
-    const response = await fetch(url.toString())
-    const text = await response.text()
-
-    let data: any
-    try { data = JSON.parse(text) } catch { data = { raw: text } }
-
-    const success = response.ok && data?.responses?.[0]?.['response-code'] === 200
-    return success
-  } catch {
-    return false
-  }
-}
-
+// Admin portal: SMS a message to the parents of every learner in chosen classes.
+// SECURITY: used to run for anyone (any school, any message) on ShuleTech's
+// paid SMS account. Now requires that school's signed admin login, and only
+// sends to classes that belong to that school.
 export async function POST(req: NextRequest) {
+  let body: { schoolId?: unknown; message?: unknown; classIds?: unknown }
   try {
-    const { schoolId, message, classIds } = await req.json()
-
-    if (!schoolId || !message || !classIds || classIds.length === 0) {
-      return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
-    }
-
-    const supabase = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    )
-
-    // Get school name
-    const { data: schoolData, error: schoolError } = await supabase
-      .from('schools')
-      .select('name')
-      .eq('id', schoolId)
-      .single()
-
-    if (schoolError || !schoolData) {
-      return NextResponse.json({ error: 'Failed to fetch school information' }, { status: 500 })
-    }
-
-    const schoolName = schoolData.name
-
-    // Get all learners in selected classes with parent phone numbers
-    const { data: learners, error } = await supabase
-      .from('learners')
-      .select('id, name, parent_phone')
-      .in('class_id', classIds)
-      .eq('school_id', schoolId)
-      .not('parent_phone', 'is', null)
-
-    if (error) {
-      console.error('[send-bulk-notification] error fetching learners:', error)
-      return NextResponse.json({ error: 'Failed to fetch learners' }, { status: 500 })
-    }
-
-    if (!learners || learners.length === 0) {
-      return NextResponse.json({ error: 'No learners with phone numbers found in selected classes' }, { status: 400 })
-    }
-
-    // Deduplicate by phone number (in case parents have multiple children)
-    const uniquePhones = new Map<string, string>()
-    learners.forEach(learner => {
-      if (learner.parent_phone && !uniquePhones.has(learner.parent_phone)) {
-        uniquePhones.set(learner.parent_phone, learner.name)
-      }
-    })
-
-
-
-    // Format message with school name and Shuletech footer
-    const formattedMessage = `${message}\n\n${schoolName}\nPowered by Shuletech`
-
-    // Send SMS to all unique phone numbers
-    let successCount = 0
-    const failedPhones: string[] = []
-
-    for (const [phone, learnerName] of uniquePhones.entries()) {
-      const success = await sendSms(phone, formattedMessage)
-      if (success) {
-        successCount++
-      } else {
-        failedPhones.push(phone)
-      }
-      // Small delay between sends to avoid rate limiting
-      await new Promise(r => setTimeout(r, 100))
-    }
-
-
-
-    // Get class names for better response message
-    const { data: classData } = await supabase
-      .from('classes')
-      .select('id, name')
-      .in('id', classIds)
-      .eq('school_id', schoolId)
-
-    const classNames = classData?.map(c => c.name).join(', ') || 'selected classes'
-
-    return NextResponse.json({
-      success: true,
-      totalRecipients: successCount,
-      totalClasses: classIds.length,
-      failed: failedPhones.length,
-      message: `Message sent to ${successCount} parent${successCount !== 1 ? 's' : ''} in ${classNames}${failedPhones.length > 0 ? ` (${failedPhones.length} failed)` : ''}`
-    })
-  } catch (error: any) {
-    console.error('[send-bulk-notification] error:', error)
-    return NextResponse.json({ error: error.message || 'Failed to send notification' }, { status: 500 })
+    body = await req.json()
+  } catch {
+    return NextResponse.json({ error: 'Invalid request' }, { status: 400 })
   }
+  const { schoolId, message, classIds } = body
+  if (
+    !isUuid(schoolId) ||
+    typeof message !== 'string' || !message.trim() || message.length > SMS_MAX_LENGTH - 120 ||
+    !Array.isArray(classIds) || classIds.length === 0 || classIds.length > MAX_CLASSES || !classIds.every(isUuid)
+  ) {
+    return NextResponse.json({ error: 'Missing or invalid fields' }, { status: 400 })
+  }
+
+  const admin = await getSchoolAdmin(schoolId)
+  if (!admin) return NextResponse.json({ error: 'Please log in as the school admin again.' }, { status: 401 })
+
+  const supabase = await createClient()
+  const { data: school } = await supabase.from('schools').select('name, is_active').eq('id', schoolId).single()
+  if (!school) return NextResponse.json({ error: 'School not found' }, { status: 404 })
+  if (school.is_active === false) return NextResponse.json({ error: 'School account is locked' }, { status: 403 })
+
+  // Only this school's classes, whatever the browser sent.
+  const { data: classData } = await supabase.from('classes').select('id, name').in('id', classIds).eq('school_id', schoolId)
+  const ownClassIds = (classData || []).map((c) => c.id)
+  if (ownClassIds.length === 0) return NextResponse.json({ error: 'No classes found' }, { status: 400 })
+
+  const { data: learners, error } = await supabase
+    .from('learners')
+    .select('id, name, parent_phone')
+    .in('class_id', ownClassIds)
+    .not('parent_phone', 'is', null)
+  if (error) {
+    console.error('[send-bulk-notification] error fetching learners:', error.message)
+    return NextResponse.json({ error: 'Failed to fetch learners' }, { status: 500 })
+  }
+
+  // One SMS per parent number, even with several children.
+  const phones = new Set<string>()
+  for (const l of learners || []) {
+    const n = normalizeKenyanMobile(l.parent_phone)
+    if (n) phones.add(n)
+  }
+  if (phones.size === 0) {
+    return NextResponse.json({ error: 'No learners with phone numbers found in selected classes' }, { status: 400 })
+  }
+
+  const formattedMessage = `${message.trim()}\n\n${school.name}\nPowered by Shuletech`
+  let successCount = 0
+  let failed = 0
+  for (const phone of phones) {
+    const r = await sendTextSms(phone, formattedMessage)
+    if (r.success) successCount++
+    else failed++
+    // Small delay between sends to avoid provider rate limiting
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+
+  const classNames = (classData || []).map((c) => c.name).join(', ') || 'selected classes'
+  await logActivity({
+    schoolId,
+    action: 'bulk_sms_sent',
+    details: `Bulk SMS to ${successCount} parent(s) in ${classNames}${failed ? `, ${failed} failed` : ''}`,
+    actor: admin.actor,
+  })
+
+  return NextResponse.json({
+    success: true,
+    totalRecipients: successCount,
+    totalClasses: ownClassIds.length,
+    failed,
+    message: `Message sent to ${successCount} parent${successCount !== 1 ? 's' : ''} in ${classNames}${failed > 0 ? ` (${failed} failed)` : ''}`,
+  })
 }

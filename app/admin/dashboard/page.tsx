@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic'
 
 import { useEffect, useState } from "react"
 import { createClient } from "@/lib/supabase/client"
+import { getActivityLogs } from "@/app/actions/activity"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import Link from "next/link"
@@ -54,7 +55,7 @@ export default function AdminOverviewPage() {
           supabase.from("classes_public").select("id", { count: "exact" }),
           supabase.from("learners").select("id", { count: "exact" }),
           supabase.from("sessions").select("*"),
-          supabase.from("activity_logs").select("*").order("created_at", { ascending: false }).limit(5),
+          currentSchool?.id ? getActivityLogs(currentSchool.id, { limit: 5 }).then((data) => ({ data: data as any[] })) : Promise.resolve({ data: [] }),
           currentSchool?.id ? supabase.from("teacher_accounts_public").select("id", { count: "exact" }).eq('school_id', currentSchool.id) : Promise.resolve({ count: 0 })
         ])
 

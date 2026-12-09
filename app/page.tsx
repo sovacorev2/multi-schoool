@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { ensureExamSession } from '@/app/actions/marks'
 import { sortClassesByLevel } from '@/lib/class-sort-utils'
 import { useClass } from '@/lib/class-context'
 import { useSchool } from '@/lib/school-context'
@@ -254,44 +255,11 @@ function HomePageContent() {
 
       // Auto-create session if it doesn't exist
       try {
-        // First, check if session already exists
-        const { data: existingSession } = await supabase
-          .from('sessions')
-          .select('id')
-          .eq('class_id', selectedClass)
-          .eq('exam_type_id', selectedExamType)
-          .eq('term', selectedTerm)
-          .eq('year', parseInt(selectedYear))
-          .single()
-
-        // If session doesn't exist, create it
-        if (!existingSession) {
-          const { data: newSession, error: createError } = await supabase
-            .from('sessions')
-            .insert({
-              class_id: selectedClass,
-              school_id: currentSchool?.id,
-              exam_type_id: selectedExamType,
-              term: selectedTerm,
-              year: parseInt(selectedYear),
-              is_locked: false,
-            })
-            .select()
-            .single()
-
-          if (createError) {
-            console.error('[v0] Error creating session:', createError)
-            // Don't fail login, just log the error
-          } else if (newSession) {
-            console.log('[v0] Auto-created session:', newSession.id)
-            // Log the action
-            await supabase.from('activity_logs').insert({
-              school_id: currentSchool?.id,
-              action: 'session_auto_created',
-              details: `Auto-created session: ${selectedExamType} - ${selectedTerm} ${selectedYear} for ${selectedClassObj.name}`,
-              performed_by: selectedClassObj.name,
-            })
-          }
+        // Find or create it on the server (validated, rate limited, logged).
+        const ensured = await ensureExamSession(selectedClass, selectedExamType, selectedTerm, parseInt(selectedYear))
+        if (!ensured.success) {
+          console.error('[home] Could not prepare the exam session:', ensured.error)
+          // Don't fail login
         }
       } catch (sessionError) {
         console.error('[v0] Session creation error (non-fatal):', sessionError)

@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { verifyAdminPassword } from "@/app/actions/auth"
 import { createClient } from "@/lib/supabase/client"
+import { ensureExamSession } from '@/app/actions/marks'
 import { sortClassesByLevel } from "@/lib/class-sort-utils"
 import { useClass } from "@/lib/class-context"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -110,20 +111,9 @@ export default function AdminLoginPage() {
       if (sessions && sessions.length > 0) {
         session = sessions[0]
       } else {
-        const { data: newSession, error: createError } = await supabase
-          .from('sessions')
-          .insert({
-            class_id: selectedClass,
-            exam_type_id: selectedExamType,
-            term: selectedTerm,
-            year: parseInt(selectedYear),
-            is_locked: false,
-          })
-          .select('*, exam_types(*)')
-          .single()
-
-        if (createError) throw createError
-        session = newSession
+        const ensured = await ensureExamSession(selectedClass, selectedExamType, selectedTerm, parseInt(selectedYear))
+        if (!ensured.success) throw new Error(ensured.error || 'Could not create the exam session')
+        session = ensured.session
       }
 
       setCurrentClass(selectedClassObj)

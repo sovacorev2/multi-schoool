@@ -87,6 +87,13 @@ export default function TeacherDashboard() {
           if (result.success) {
             console.log('[v0] Got assigned classes:', result.classes.length)
             setAssignedClasses(result.classes)
+          } else if ('loginExpired' in result && result.loginExpired) {
+            // No valid server login (expired, or from before logins were
+            // signed): start a fresh login instead of showing an error.
+            localStorage.removeItem('teacher_session')
+            localStorage.removeItem('teacher_id')
+            router.push(teacherSession.schoolCode ? `/?school=${teacherSession.schoolCode}` : '/teacher-login-selection')
+            return
           } else {
             console.error('[v0] Failed to get assigned classes:', result.error)
             setError('Failed to load your assigned classes')

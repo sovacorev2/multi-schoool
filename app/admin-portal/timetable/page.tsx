@@ -6,6 +6,9 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { updateTeacherAccount } from '@/app/actions/admin-writes'
 import { useSchool } from '@/lib/school-context'
+import { timetableWrite, setSubjectPeriods, addTimetableSubject, type TTRequest } from '@/app/actions/timetable'
+
+type TTTable = TTRequest['table']
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -126,6 +129,20 @@ const CATEGORIES_WITH_CLASS_TEACHER_FALLBACK = new Set(['Pre-School', 'Lower Pri
 
 export default function TimetablePage() {
   const { currentSchool } = useSchool()
+  // Every timetable write goes through the server (admin login and school
+  // scope checked there). Same { data, error } shape as the old calls.
+  const tt = {
+    insert: (table: TTTable, rows: Record<string, any> | Record<string, any>[]) =>
+      timetableWrite(currentSchool?.id || '', { op: 'insert', table, rows: Array.isArray(rows) ? rows : [rows] }),
+    insertOne: async (table: TTTable, row: Record<string, any>) => {
+      const r = await timetableWrite(currentSchool?.id || '', { op: 'insert', table, rows: [row] })
+      return { data: r.data?.[0] ?? null, error: r.error }
+    },
+    update: (table: TTTable, id: string, values: Record<string, any>) =>
+      timetableWrite(currentSchool?.id || '', { op: 'update', table, id, values }),
+    delete: (table: TTTable, match: Extract<TTRequest, { op: 'delete' }>['match']) =>
+      timetableWrite(currentSchool?.id || '', { op: 'delete', table, match }),
+  }
 
   const [isLoading, setIsLoading] = useState(true)
   const [classes, setClasses] = useState<Class[]>([])
@@ -326,8 +343,8 @@ export default function TimetablePage() {
       .is('class_id', null)
       .maybeSingle()
     const { error } = existing
-      ? await supabase.from('timetable_settings').update(next).eq('id', existing.id)
-      : await supabase.from('timetable_settings').insert({ school_id: currentSchool.id, category, class_id: null, ...next })
+      ? await tt.update('timetable_settings', existing.id, next)
+      : await tt.insert('timetable_settings', { school_id: currentSchool.id, category, class_id: null, ...next })
     if (error) alert(`Failed to save settings: ${error.message}`)
   }
 
@@ -340,19 +357,14 @@ export default function TimetablePage() {
     // would silently multiply the minutes computePeriodsPerDay subtracts
     // from the day (a school clicking Add twice for the same slot could
     // otherwise end up with a day that's mostly "break" on paper).
-    await supabase.from('timetable_breaks').delete()
-      .eq('school_id', currentSchool.id).eq('category', category).is('class_id', null).eq('after_period_number', afterPeriod)
-    const { data, error } = await supabase
-      .from('timetable_breaks')
-      .insert({
+    await tt.delete('timetable_breaks', { category, class_id: null, after_period_number: afterPeriod })
+    const { data, error } = await tt.insertOne('timetable_breaks', {
         school_id: currentSchool.id,
         category,
         name: newBreakName.trim(),
         after_period_number: afterPeriod,
         duration_minutes: Number(newBreakDuration) || 30,
       })
-      .select('*')
-      .single()
     if (error) {
       alert(`Failed to add break: ${error.message}`)
       return
@@ -368,7 +380,7 @@ export default function TimetablePage() {
 
   const deleteBreak = async (category: string, id: string) => {
     const supabase = createClient()
-    const { error } = await supabase.from('timetable_breaks').delete().eq('id', id)
+    const { error } = await tt.delete('timetable_breaks', { id: id })
     if (error) {
       alert(`Failed to delete break: ${error.message}`)
       return
@@ -380,9 +392,7 @@ export default function TimetablePage() {
   const addBlockedWindow = async (category: string) => {
     if (!currentSchool || !category || !newBlockedStart || !newBlockedEnd || !newBlockedLabel.trim()) return
     const supabase = createClient()
-    const { data, error } = await supabase
-      .from('timetable_blocked_windows')
-      .insert({
+    const { data, error } = await tt.insertOne('timetable_blocked_windows', {
         school_id: currentSchool.id,
         category,
         day_of_week: newBlockedDay === 'all' ? null : Number(newBlockedDay),
@@ -390,8 +400,6 @@ export default function TimetablePage() {
         end_time: newBlockedEnd,
         label: newBlockedLabel.trim(),
       })
-      .select('*')
-      .single()
     if (error) {
       alert(`Failed to add blocked window: ${error.message}`)
       return
@@ -408,7 +416,7 @@ export default function TimetablePage() {
 
   const deleteBlockedWindow = async (category: string, id: string) => {
     const supabase = createClient()
-    const { error } = await supabase.from('timetable_blocked_windows').delete().eq('id', id)
+    const { error } = await tt.delete('timetable_blocked_windows', { id: id })
     if (error) {
       alert(`Failed to delete blocked window: ${error.message}`)
       return
@@ -423,7 +431,7 @@ export default function TimetablePage() {
 
     const supabase = createClient()
     const existingIds = (breaksByCategory[targetCategory] || []).map((b) => b.id)
-    if (existingIds.length > 0) await supabase.from('timetable_breaks').delete().in('id', existingIds)
+    if (existingIds.length > 0) await tt.delete('timetable_breaks', { ids: existingIds })
 
     const sourceBreaks = breaksByCategory[sourceCategory] || []
     if (sourceBreaks.length > 0) {
@@ -434,7 +442,7 @@ export default function TimetablePage() {
         after_period_number: b.after_period_number,
         duration_minutes: b.duration_minutes,
       }))
-      const { data } = await supabase.from('timetable_breaks').insert(rows).select('*')
+      const { data } = await tt.insert('timetable_breaks', rows)
       setBreaksByCategory((prev) => ({ ...prev, [targetCategory]: (data || []) as BreakRow[] }))
     } else {
       setBreaksByCategory((prev) => ({ ...prev, [targetCategory]: [] }))
@@ -481,8 +489,8 @@ export default function TimetablePage() {
       .eq('class_id', cls.id)
       .maybeSingle()
     const { error } = existingRow
-      ? await supabase.from('timetable_settings').update({ category, ...baseSettings }).eq('id', existingRow.id)
-      : await supabase.from('timetable_settings').insert({ school_id: currentSchool.id, category, class_id: cls.id, ...baseSettings })
+      ? await tt.update('timetable_settings', existingRow.id, { category, ...baseSettings })
+      : await tt.insert('timetable_settings', { school_id: currentSchool.id, category, class_id: cls.id, ...baseSettings })
     if (error) {
       alert(`Failed to enable a custom schedule: ${error.message}`)
       return
@@ -499,7 +507,7 @@ export default function TimetablePage() {
         after_period_number: b.after_period_number,
         duration_minutes: b.duration_minutes,
       }))
-      const { data } = await supabase.from('timetable_breaks').insert(rows).select('*')
+      const { data } = await tt.insert('timetable_breaks', rows)
       setBreaksByClassOverride((prev) => ({ ...prev, [cls.id]: (data || []) as BreakRow[] }))
     } else {
       setBreaksByClassOverride((prev) => ({ ...prev, [cls.id]: [] }))
@@ -508,12 +516,12 @@ export default function TimetablePage() {
 
   const disableClassOverride = async (cls: Class) => {
     const supabase = createClient()
-    const { error } = await supabase.from('timetable_settings').delete().eq('class_id', cls.id)
+    const { error } = await tt.delete('timetable_settings', { class_id: cls.id })
     if (error) {
       alert(`Failed to remove the custom schedule: ${error.message}`)
       return
     }
-    await supabase.from('timetable_breaks').delete().eq('class_id', cls.id)
+    await tt.delete('timetable_breaks', { class_id: cls.id })
     setClassOverrideSettings((prev) => {
       const next = { ...prev }
       delete next[cls.id]
@@ -542,8 +550,8 @@ export default function TimetablePage() {
       .eq('class_id', classId)
       .maybeSingle()
     const { error } = existingRow
-      ? await supabase.from('timetable_settings').update({ category, ...next }).eq('id', existingRow.id)
-      : await supabase.from('timetable_settings').insert({ school_id: currentSchool.id, class_id: classId, category, ...next })
+      ? await tt.update('timetable_settings', existingRow.id, { category, ...next })
+      : await tt.insert('timetable_settings', { school_id: currentSchool.id, class_id: classId, category, ...next })
     if (error) alert(`Failed to save: ${error.message}`)
   }
 
@@ -553,11 +561,8 @@ export default function TimetablePage() {
     const afterPeriod = Number(newBreakAfterPeriod)
     // Same replace-not-stack rule as addBreak - a class's own break at a given
     // position replaces its predecessor instead of piling up alongside it.
-    await supabase.from('timetable_breaks').delete()
-      .eq('school_id', currentSchool.id).eq('class_id', classId).eq('after_period_number', afterPeriod)
-    const { data, error } = await supabase
-      .from('timetable_breaks')
-      .insert({
+    await tt.delete('timetable_breaks', { class_id: classId, after_period_number: afterPeriod })
+    const { data, error } = await tt.insertOne('timetable_breaks', {
         school_id: currentSchool.id,
         category,
         class_id: classId,
@@ -565,8 +570,6 @@ export default function TimetablePage() {
         after_period_number: afterPeriod,
         duration_minutes: Number(newBreakDuration) || 30,
       })
-      .select('*')
-      .single()
     if (error) {
       alert(`Failed to add break: ${error.message}`)
       return
@@ -582,7 +585,7 @@ export default function TimetablePage() {
 
   const deleteClassOverrideBreak = async (classId: string, id: string) => {
     const supabase = createClient()
-    const { error } = await supabase.from('timetable_breaks').delete().eq('id', id)
+    const { error } = await tt.delete('timetable_breaks', { id: id })
     if (error) {
       alert(`Failed to delete break: ${error.message}`)
       return
@@ -593,9 +596,7 @@ export default function TimetablePage() {
   const addClassOverrideBlockedWindow = async (classId: string, category: string) => {
     if (!currentSchool || !newBlockedStart || !newBlockedEnd || !newBlockedLabel.trim()) return
     const supabase = createClient()
-    const { data, error } = await supabase
-      .from('timetable_blocked_windows')
-      .insert({
+    const { data, error } = await tt.insertOne('timetable_blocked_windows', {
         school_id: currentSchool.id,
         category,
         class_id: classId,
@@ -604,8 +605,6 @@ export default function TimetablePage() {
         end_time: newBlockedEnd,
         label: newBlockedLabel.trim(),
       })
-      .select('*')
-      .single()
     if (error) {
       alert(`Failed to add blocked window: ${error.message}`)
       return
@@ -622,7 +621,7 @@ export default function TimetablePage() {
 
   const deleteClassOverrideBlockedWindow = async (classId: string, id: string) => {
     const supabase = createClient()
-    const { error } = await supabase.from('timetable_blocked_windows').delete().eq('id', id)
+    const { error } = await tt.delete('timetable_blocked_windows', { id: id })
     if (error) {
       alert(`Failed to delete blocked window: ${error.message}`)
       return
@@ -633,7 +632,8 @@ export default function TimetablePage() {
   const updateSubjectPeriods = async (subjectId: string, value: string) => {
     const periods = Math.max(0, Number(value) || 0)
     const supabase = createClient()
-    const { error } = await supabase.from('subjects').update({ periods_per_week: periods }).eq('id', subjectId)
+    if (!currentSchool) return
+    const { error } = await setSubjectPeriods(currentSchool.id, subjectId, periods)
     if (error) {
       alert(`Failed to save periods: ${error.message}`)
       return
@@ -796,13 +796,12 @@ export default function TimetablePage() {
 
     const result = generateTimetable(classInputs, teacherMaxPerDay, existingBookings)
 
-    await supabase
-      .from('timetable_entries')
-      .delete()
-      .eq('school_id', currentSchool.id)
-      .eq('term', genTerm)
-      .eq('year', Number(genYear))
-      .in('class_id', classesInScope.map((c) => c.id))
+    const wipe = await tt.delete('timetable_entries', { term: genTerm, year: Number(genYear), class_ids: classesInScope.map((c) => c.id) })
+    if (wipe.error) {
+      alert(`Failed to clear the old timetable: ${wipe.error.message}`)
+      setIsGenerating(false)
+      return
+    }
 
     if (result.entries.length > 0) {
       const rows = result.entries.map((e) => ({
@@ -815,7 +814,7 @@ export default function TimetablePage() {
         term: genTerm,
         year: Number(genYear),
       }))
-      const { error } = await supabase.from('timetable_entries').insert(rows)
+      const { error } = await tt.insert('timetable_entries', rows)
       if (error) {
         alert(`Failed to save generated timetable: ${error.message}`)
         setIsGenerating(false)
@@ -1225,8 +1224,8 @@ export default function TimetablePage() {
     }
 
     const supabase = createClient()
-    if (a.entry) await supabase.from('timetable_entries').delete().eq('id', a.entry.id)
-    if (b.entry) await supabase.from('timetable_entries').delete().eq('id', b.entry.id)
+    if (a.entry) await tt.delete('timetable_entries', { id: a.entry.id })
+    if (b.entry) await tt.delete('timetable_entries', { id: b.entry.id })
 
     const inserts = []
     if (b.entry) {
@@ -1242,7 +1241,7 @@ export default function TimetablePage() {
       })
     }
     if (inserts.length > 0) {
-      const { error } = await supabase.from('timetable_entries').insert(inserts)
+      const { error } = await tt.insert('timetable_entries', inserts)
       if (error) alert(`Failed to swap: ${error.message}`)
     }
 
@@ -1304,11 +1303,8 @@ export default function TimetablePage() {
       return
     }
     const supabase = createClient()
-    const { data, error } = await supabase
-      .from('subjects')
-      .insert({ class_id: viewClassId, name, is_custom: true, periods_per_week: 0 })
-      .select('id, class_id, name, periods_per_week')
-      .single()
+    if (!currentSchool) return
+    const { data, error } = await addTimetableSubject(currentSchool.id, viewClassId, name)
     setIsAddingCustomSubject(false)
     if (error) {
       alert(`Failed to add subject: ${error.message}`)
@@ -1327,7 +1323,7 @@ export default function TimetablePage() {
     const supabase = createClient()
 
     if (editingCell.entry) {
-      await supabase.from('timetable_entries').delete().eq('id', editingCell.entry.id)
+      await tt.delete('timetable_entries', { id: editingCell.entry.id })
     }
 
     if (editSubjectId) {
@@ -1345,11 +1341,11 @@ export default function TimetablePage() {
             setIsSavingEdit(false)
             return
           }
-          await supabase.from('timetable_entries').delete().eq('id', clash.entryId)
+          await tt.delete('timetable_entries', { id: clash.entryId })
         }
       }
 
-      const { error } = await supabase.from('timetable_entries').insert({
+      const { error } = await tt.insert('timetable_entries', {
         school_id: currentSchool.id,
         class_id: viewClassId,
         subject_id: editSubjectId,

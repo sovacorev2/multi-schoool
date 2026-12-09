@@ -2,6 +2,8 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { getActivityLogs } from "@/app/actions/activity"
+import { setSessionLock, setSessionDeadline } from "@/app/actions/exam-admin";
 import { useClass } from "@/lib/class-context";
 import { useSchool } from "@/lib/school-context";
 import { Button } from "@/components/ui/button";
@@ -109,11 +111,7 @@ export default function AdminPage() {
         .select("*, exam_types(*)")
         .order("year", { ascending: false })
         .order("term"),
-      supabase
-        .from("activity_logs")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(100),
+      currentSchool?.id ? getActivityLogs(currentSchool.id, { limit: 100 }).then((data) => ({ data: data as any[] })) : Promise.resolve({ data: [] }),
     ]);
 
     setAllClasses(classesRes.data || []);
@@ -130,7 +128,7 @@ export default function AdminPage() {
     setClassPasswords(passwordData);
     
     setIsLoading(false);
-  }, []);
+  }, [currentSchool?.id]);
 
   useEffect(() => {
     fetchData();
@@ -145,28 +143,9 @@ export default function AdminPage() {
     }
 
     setToggleLoading(session.id);
-    const supabase = createClient();
     const newLockState = !session.is_locked;
-    
-    await supabase
-      .from("sessions")
-      .update({ 
-        is_locked: newLockState,
-        locked_at: newLockState ? new Date().toISOString() : null,
-        locked_by: newLockState ? (currentClass?.name || "Admin") : null,
-      })
-      .eq("id", session.id);
-
-    // Log the action with teacher PIN
-    const teacherPin = typeof window !== 'undefined' ? localStorage.getItem('teacher_pin') : null
-    await supabase.from("activity_logs").insert({
-      school_id: currentSchool?.id,
-      class_id: session.class_id,
-      teacher_pin: teacherPin,
-      action: newLockState ? "exam_locked" : "exam_unlocked",
-      details: `${newLockState ? 'Locked' : 'Unlocked'} exam: ${session.exam_types?.name} - ${session.term} ${session.year} for ${session.classes?.name}`,
-      performed_by: teacherPin || "Admin",
-    });
+    const lockResult = await setSessionLock(session.id, newLockState);
+    if (!lockResult.success) alert(lockResult.error || "Could not update the exam lock");
 
     setToggleLoading(null);
     fetchData();
@@ -176,34 +155,12 @@ export default function AdminPage() {
     if (!selectedSession) return;
 
     setToggleLoading(selectedSession.id);
-    const supabase = createClient();
-    
-    const { error } = await supabase
-      .from("sessions")
-      .update({ 
-        is_locked: false,
-        locked_at: null,
-        locked_by: null,
-      })
-      .eq("id", selectedSession.id);
-
-    if (error) {
-      alert("Failed to unlock: " + error.message);
+    const unlockResult = await setSessionLock(selectedSession.id, false);
+    if (!unlockResult.success) {
+      alert("Failed to unlock: " + unlockResult.error);
       setToggleLoading(null);
       return;
     }
-
-
-    // Log the action with teacher PIN
-    const teacherPin = typeof window !== 'undefined' ? localStorage.getItem('teacher_pin') : null
-    await supabase.from("activity_logs").insert({
-      school_id: currentSchool?.id,
-      class_id: selectedSession.class_id,
-      teacher_pin: teacherPin,
-      action: "exam_unlocked",
-      details: `Unlocked exam after deadline: ${selectedSession.exam_types?.name} - ${selectedSession.term} ${selectedSession.year} for ${selectedSession.classes?.name}`,
-      performed_by: teacherPin || "Admin",
-    });
 
     setToggleLoading(null);
     setIsUnlockConfirmDialogOpen(false);
@@ -218,35 +175,18 @@ export default function AdminPage() {
     }
     
     setDeadlineLoading(true);
-    const supabase = createClient();
-    
     // Parse time correctly to avoid timezone offset issues
     const [hours, minutes] = (deadlineForm.time || "23:59").split(':').map(Number);
     const deadline = new Date(`${deadlineForm.date}`);
     deadline.setHours(hours, minutes, 0, 0);
     
     
-    const { data, error } = await supabase
-      .from("sessions")
-      .update({ deadline_datetime: deadline.toISOString() })
-      .eq("id", selectedSession.id)
-      .select();
-
-    if (error) {
-      console.error("[v0] Error setting deadline:", error);
-      alert("Failed to set deadline: " + error.message);
+    const deadlineResult = await setSessionDeadline(selectedSession.id, deadline.toISOString());
+    if (!deadlineResult.success) {
+      alert("Failed to set deadline: " + deadlineResult.error);
       setDeadlineLoading(false);
       return;
     }
-
-
-    // Log the action
-    await supabase.from("activity_logs").insert({
-      school_id: currentSchool?.id,
-      action: "deadline_set",
-      details: `Set deadline ${deadline.toISOString()} for ${selectedSession.exam_types?.name} - ${selectedSession.term} ${selectedSession.year} - ${selectedSession.classes?.name}`,
-      performed_by: "Admin",
-    });
 
     setIsDeadlineDialogOpen(false);
     setDeadlineForm({ date: "", time: "" });

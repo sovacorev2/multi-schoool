@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { updateClass } from "@/app/actions/admin-writes"
+import { createClass } from "@/app/actions/classes"
+import { useSchool } from "@/lib/school-context"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -29,6 +31,7 @@ import { BookOpen, Plus, Edit, Users, Trash2 } from "lucide-react"
 import type { Class } from "@/lib/types"
 
 export default function AdminClassesPage() {
+  const { currentSchool } = useSchool()
   const [classes, setClasses] = useState<Class[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false)
@@ -77,14 +80,17 @@ export default function AdminClassesPage() {
       })
       if (!result.success) alert(`Failed to update class: ${result.error}`)
     } else {
-      // Create new class
-      await supabase
-        .from("classes")
-        .insert({
-          name: formData.name,
-          display_order: formData.display_order,
-          teacher_name: formData.teacher_name || null,
-        })
+      // Create new class (on the server: admin of this school only)
+      if (!currentSchool) {
+        alert("No school selected")
+      } else {
+        const created = await createClass(currentSchool.id, formData.name, Number(formData.display_order) || 0)
+        if (!created.success || !created.class) {
+          alert(`Failed to create class: ${created.error}`)
+        } else if (formData.teacher_name) {
+          await updateClass(created.class.id, { teacher_name: formData.teacher_name })
+        }
+      }
     }
     
     setIsSaving(false)

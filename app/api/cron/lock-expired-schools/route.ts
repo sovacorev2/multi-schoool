@@ -8,7 +8,9 @@ export const dynamic = 'force-dynamic'
 // lock_override (true = always unlocked, false = always locked), which always wins.
 export async function GET(request: Request) {
   const authHeader = request.headers.get('authorization')
-  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+  // Without a configured secret the old check accepted the literal header
+  // "Bearer undefined"; refuse instead.
+  if (!process.env.CRON_SECRET || authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 

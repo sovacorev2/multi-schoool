@@ -2,6 +2,8 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { getActivityLogs } from "@/app/actions/activity"
+import { setSessionLock, setSessionDeadline, updateExamType, deleteExamSession } from "@/app/actions/exam-admin";
 import { useClass } from "@/lib/class-context";
 import { useSchool } from "@/lib/school-context";
 import { Button } from "@/components/ui/button";
@@ -122,11 +124,7 @@ const { currentSchool } = useSchool();
         .select("*, exam_types(*)")
         .order("year", { ascending: false })
         .order("term"),
-      supabase
-        .from("activity_logs")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(100),
+      currentSchool?.id ? getActivityLogs(currentSchool.id, { limit: 100 }).then((data) => ({ data: data as any[] })) : Promise.resolve({ data: [] }),
     ]);
 
     setAllClasses(classesRes.data || []);
@@ -139,7 +137,7 @@ const { currentSchool } = useSchool();
     setClassPasswords(passwordData);
     
     setIsLoading(false);
-  }, []);
+  }, [currentSchool?.id]);
 
   useEffect(() => {
     fetchData();
@@ -154,28 +152,9 @@ const { currentSchool } = useSchool();
     }
 
     setToggleLoading(session.id);
-    const supabase = createClient();
     const newLockState = !session.is_locked;
-    
-    await supabase
-      .from("sessions")
-      .update({ 
-        is_locked: newLockState,
-        locked_at: newLockState ? new Date().toISOString() : null,
-        locked_by: newLockState ? (currentClass?.name || "Admin") : null,
-      })
-      .eq("id", session.id);
-
-    // Log the action with teacher PIN
-    const teacherPin = typeof window !== 'undefined' ? localStorage.getItem('teacher_pin') : null
-    await supabase.from("activity_logs").insert({
-      school_id: currentSchool?.id,
-      class_id: session.class_id,
-      teacher_pin: teacherPin,
-      action: newLockState ? "exam_locked" : "exam_unlocked",
-      details: `${newLockState ? 'Locked' : 'Unlocked'} exam: ${session.exam_types?.name} - ${session.term} ${session.year} for ${session.classes?.name}`,
-      performed_by: teacherPin || "Admin",
-    });
+    const lockResult = await setSessionLock(session.id, newLockState);
+    if (!lockResult.success) alert(lockResult.error || "Could not update the exam lock");
 
     setToggleLoading(null);
     fetchData();
@@ -186,36 +165,12 @@ const { currentSchool } = useSchool();
 
     console.log("[v0] Confirming unlock for session:", selectedSession.id);
     setToggleLoading(selectedSession.id);
-    const supabase = createClient();
-    
-    const { error } = await supabase
-      .from("sessions")
-      .update({ 
-        is_locked: false,
-        locked_at: null,
-        locked_by: null,
-      })
-      .eq("id", selectedSession.id);
-
-    if (error) {
-      console.log("[v0] Error unlocking session:", error);
-      alert("Failed to unlock: " + error.message);
+    const unlockResult = await setSessionLock(selectedSession.id, false);
+    if (!unlockResult.success) {
+      alert("Failed to unlock: " + unlockResult.error);
       setToggleLoading(null);
       return;
     }
-
-    console.log("[v0] Session unlocked successfully");
-
-    // Log the action with teacher PIN
-    const teacherPin = typeof window !== 'undefined' ? localStorage.getItem('teacher_pin') : null
-    await supabase.from("activity_logs").insert({
-      school_id: currentSchool?.id,
-      class_id: selectedSession.class_id,
-      teacher_pin: teacherPin,
-      action: "exam_unlocked",
-      details: `Unlocked exam after deadline: ${selectedSession.exam_types?.name} - ${selectedSession.term} ${selectedSession.year} for ${selectedSession.classes?.name}`,
-      performed_by: teacherPin || "Admin",
-    });
 
     setToggleLoading(null);
     setIsUnlockConfirmDialogOpen(false);
@@ -231,8 +186,6 @@ const { currentSchool } = useSchool();
     }
     
     setDeadlineLoading(true);
-    const supabase = createClient();
-    
     // Parse time correctly to avoid timezone offset issues
     const [hours, minutes] = (deadlineForm.time || "23:59").split(':').map(Number);
     const deadline = new Date(`${deadlineForm.date}`);
@@ -240,28 +193,12 @@ const { currentSchool } = useSchool();
     
     console.log("[v0] Setting deadline:", deadline.toISOString(), "for session:", selectedSession.id);
     
-    const { data, error } = await supabase
-      .from("sessions")
-      .update({ deadline_datetime: deadline.toISOString() })
-      .eq("id", selectedSession.id)
-      .select();
-
-    if (error) {
-      console.error("[v0] Error setting deadline:", error);
-      alert("Failed to set deadline: " + error.message);
+    const deadlineResult = await setSessionDeadline(selectedSession.id, deadline.toISOString());
+    if (!deadlineResult.success) {
+      alert("Failed to set deadline: " + deadlineResult.error);
       setDeadlineLoading(false);
       return;
     }
-
-    console.log("[v0] Deadline set successfully:", data);
-
-    // Log the action
-    await supabase.from("activity_logs").insert({
-      school_id: currentSchool?.id,
-      action: "deadline_set",
-      details: `Set deadline ${deadline.toISOString()} for ${selectedSession.exam_types?.name} - ${selectedSession.term} ${selectedSession.year} - ${selectedSession.classes?.name}`,
-      performed_by: "Admin",
-    });
 
     setIsDeadlineDialogOpen(false);
     setDeadlineForm({ date: "", time: "" });
@@ -278,24 +215,9 @@ const { currentSchool } = useSchool();
     if (!editingExamType || !editExamName.trim()) return;
     
     setEditExamLoading(true);
-    const supabase = createClient();
-    
-    const { error } = await supabase
-      .from("exam_types")
-      .update({
-        name: editExamName.trim(),
-        allowed_class_ids: editExamClasses.length > 0 ? editExamClasses : null,
-      })
-      .eq("id", editingExamType.id);
-
+    const result = await updateExamType(editingExamType.id, editExamName, editExamClasses.length > 0 ? editExamClasses : null);
+    const error = result.success ? null : { message: result.error || "Unknown error" };
     if (!error) {
-      // Log the action
-      await supabase.from("activity_logs").insert({
-        school_id: currentSchool?.id,
-        action: "exam_type_renamed",
-        details: `Updated exam type "${editExamName.trim()}" (classes: ${editExamClasses.length === 0 ? 'all' : editExamClasses.length})`,
-        performed_by: "Admin",
-      });
 
       setIsEditExamDialogOpen(false);
       setEditingExamType(null);
@@ -317,25 +239,12 @@ const { currentSchool } = useSchool();
     }
 
     setDeletingSessionId(session.id);
-    const supabase = createClient();
-
-    // Delete marks tied to this session first
-    await supabase.from("marks").delete().eq("session_id", session.id);
-
-    const { error } = await supabase.from("sessions").delete().eq("id", session.id);
-    if (error) {
-      alert("Failed to delete session: " + error.message);
+    const result = await deleteExamSession(session.id);
+    if (!result.success) {
+      alert("Failed to delete session: " + result.error);
       setDeletingSessionId(null);
       return;
     }
-
-    await supabase.from("activity_logs").insert({
-      school_id: currentSchool?.id,
-      class_id: session.class_id,
-      action: "session_deleted",
-      details: `Deleted exam session: ${label}`,
-      performed_by: "Admin",
-    });
 
     setDeletingSessionId(null);
     fetchData();

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { createResourceUpload, saveResource, deleteResource } from '@/app/actions/resources'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -100,33 +101,28 @@ export default function SuperAdminResourcesPage() {
     // Straight from the browser to Supabase Storage - not through our own
     // serverless function, which has a hard ~4.5MB request-body ceiling that
     // real exam PDFs regularly exceed.
-    const ext = file.name.includes('.') ? file.name.slice(file.name.lastIndexOf('.')) : ''
-    const storagePath = `${form.resource_type}/${crypto.randomUUID()}${ext}`
+    // The server checks the super admin login and issues a one-time signed
+    // upload URL; the row is then written on the server.
     try {
+      const ticket = await createResourceUpload(form.resource_type, file.name, file.size)
+      if (!ticket.success || !ticket.path || !ticket.token) throw new Error(ticket.error || 'Upload failed')
       const { error: uploadErr } = await supabase.storage
         .from('resources')
-        .upload(storagePath, file, { contentType: file.type || 'application/octet-stream', upsert: false })
+        .uploadToSignedUrl(ticket.path, ticket.token, file, { contentType: file.type || 'application/octet-stream' })
       if (uploadErr) throw uploadErr
 
-      const { data: urlData } = supabase.storage.from('resources').getPublicUrl(storagePath)
-
-      const { error: insertErr } = await supabase.from('resources').insert({
+      const saved = await saveResource({
+        path: ticket.path,
         resource_type: form.resource_type,
-        title: form.title.trim(),
-        description: form.description.trim() || null,
+        title: form.title,
+        description: form.description || null,
         class_level: form.class_level || null,
         subject: form.subject || null,
         term: form.term || null,
-        file_data_url: urlData.publicUrl,
-        storage_path: storagePath,
         file_name: file.name,
         file_size_bytes: file.size,
-        uploaded_by: 'Super Admin',
       })
-      if (insertErr) {
-        await supabase.storage.from('resources').remove([storagePath])
-        throw insertErr
-      }
+      if (!saved.success) throw new Error(saved.error || 'Upload failed')
 
       setUploadSuccess(true)
       setForm((prev) => ({ resource_type: prev.resource_type, title: '', description: '', class_level: '', subject: '', term: '' }))
@@ -160,16 +156,11 @@ export default function SuperAdminResourcesPage() {
   const handleDelete = async (id: string) => {
     if (!confirm('Delete this resource? This removes it from every school immediately and cannot be undone.')) return
     setDeletingId(id)
-    const supabase = createClient()
-    const target = resources.find((r) => r.id === id)
-    const { error } = await supabase.from('resources').delete().eq('id', id)
-    if (error) {
+    const result = await deleteResource(id)
+    if (!result.success) {
       setDeletingId(null)
-      alert(`Failed to delete: ${error.message}`)
+      alert(`Failed to delete: ${result.error}`)
       return
-    }
-    if (target?.storage_path) {
-      await supabase.storage.from('resources').remove([target.storage_path])
     }
     setDeletingId(null)
     setResources((prev) => prev.filter((r) => r.id !== id))

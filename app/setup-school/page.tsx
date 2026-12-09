@@ -4,7 +4,7 @@ export const dynamic = 'force-dynamic'
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import { createSchoolCredentials } from '@/app/actions/auth'
+import { registerSchool } from '@/app/actions/school-admin'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -272,51 +272,11 @@ export default function SetupSchoolPage() {
         }
       }
 
-      // Create the school
-      console.log('[v0] Creating school with data:', {
-        name: formData.name,
-        code: formData.code,
-        admin_password: formData.admin_password ? '***' : 'MISSING',
-        logo_url: uploadedLogoUrl ? 'set' : 'not set'
-      })
-
-      const { data: school, error: schoolError } = await supabase
-        .from('schools')
-        .insert({
-          name: formData.name,
-          short_name: formData.short_name || null,
-          code: formData.code,
-          tagline: formData.tagline || null,
-          email: formData.email || null,
-          phone: formData.phone || null,
-          address: formData.address || null,
-          primary_color: formData.primary_color,
-          logo_url: uploadedLogoUrl,
-          is_active: true,
-        })
-        .select()
-        .single()
-
-      if (schoolError) {
-        console.error('[v0] School creation error:', schoolError)
-        throw new Error(schoolError.message)
-      }
-
-      console.log('[v0] School created successfully:', school.id)
-
-      // admin_password lives in its own locked-down table now, not on
-      // schools itself - set separately, server-side.
-      const credResult = await createSchoolCredentials(school.id, formData.admin_password)
-      if (!credResult.success) {
-        console.error('[v0] Failed to set admin password:', credResult.error)
-        throw new Error(credResult.error || 'Failed to set the admin password')
-      }
-
       // Create selected classes (including custom ones and streams)
       const standardClasses = ALL_CLASSES.filter(c => selectedClasses.includes(c.name))
       const customClasses = selectedClasses.filter(c => !ALL_CLASSES.find(ac => ac.name === c))
       
-      const classesToInsert: { name: string; display_order: number; school_id: string; password: string }[] = []
+      const classesToInsert: { name: string; display_order: number }[] = []
       let orderIndex = 0
       
       // Process standard classes
@@ -328,8 +288,6 @@ export default function SetupSchoolPage() {
             classesToInsert.push({
               name: `${c.name} ${stream}`,
               display_order: c.display_order * 100 + streamIdx,
-              school_id: school.id,
-              password: 'welcome',
             })
           })
         } else {
@@ -337,8 +295,6 @@ export default function SetupSchoolPage() {
           classesToInsert.push({
             name: c.name,
             display_order: c.display_order,
-            school_id: school.id,
-            password: 'welcome',
           })
         }
       }
@@ -351,70 +307,35 @@ export default function SetupSchoolPage() {
             classesToInsert.push({
               name: `${name} ${stream}`,
               display_order: ALL_CLASSES.length * 100 + orderIndex++,
-              school_id: school.id,
-              password: 'welcome',
             })
           })
         } else {
           classesToInsert.push({
             name,
             display_order: ALL_CLASSES.length + orderIndex++,
-            school_id: school.id,
-            password: 'welcome',
           })
         }
       }
       
-      if (classesToInsert.length > 0) {
-        console.log('[v0] Creating classes:', classesToInsert.length)
-        const { error: classesError } = await supabase.from('classes').insert(classesToInsert)
-        if (classesError) console.error('[v0] Classes error:', classesError)
-      }
 
-      // Copy subjects and exam types from St James
-      const { data: stjamesSchool } = await supabase
-        .from('schools')
-        .select('id')
-        .eq('code', 'stjames')
-        .single()
-
-      // Create default exam types for the new school (no subjects - those are added by teachers per class)
-      const defaultExamTypes = ['Opener', 'Mid-Term', 'End-Term']
-      const examTypesToInsert = defaultExamTypes.map((name, idx) => ({
-        name,
-        school_id: school.id,
-        display_order: idx + 1,
-      }))
-      const { error: examTypesError } = await supabase.from('exam_types').insert(examTypesToInsert)
-      if (examTypesError) console.error('[v0] Exam types error:', examTypesError)
-      console.log('[v0] Created exam types:', examTypesToInsert.length)
-      
-      // NOTE: Subjects are NOT auto-created - teachers add subjects per class
-      // NOTE: Exam sessions are NOT auto-created - created when teachers/admin set up exams
-
-      // Create sessions for each class (sessions require class_id)
-      const { data: newClasses } = await supabase
-        .from('classes_public')
-        .select('id')
-        .eq('school_id', school.id)
-      
-      if (newClasses && newClasses.length > 0) {
-        const currentYear = new Date().getFullYear()
-        const terms = ['Term 1', 'Term 2', 'Term 3']
-        // Create base sessions for login (no exam_type_id - those are created by admin/teachers)
-        const sessionsToInsert = newClasses.flatMap(cls => 
-          terms.map(term => ({
-            class_id: cls.id,
-            year: currentYear,
-            term: term,
-            is_active: true,
-            school_id: school.id,
-          }))
-        )
-        const { error: sessionsError } = await supabase.from('sessions').insert(sessionsToInsert)
-        if (sessionsError) console.error('[v0] Sessions error:', sessionsError)
-        console.log('[v0] Created base sessions:', sessionsToInsert.length)
-        // NOTE: Exam sessions (with exam_type_id) are created by admin when setting up exams
+      // Everything else happens on the server in one step: the school, its
+      // admin password, the classes (default password stored hashed),
+      // default exam types and base sessions.
+      const result = await registerSchool({
+        name: formData.name,
+        short_name: formData.short_name || null,
+        code: formData.code,
+        tagline: formData.tagline || null,
+        email: formData.email || null,
+        phone: formData.phone || null,
+        address: formData.address || null,
+        primary_color: formData.primary_color,
+        logo_url: uploadedLogoUrl,
+        admin_password: formData.admin_password,
+        classes: classesToInsert,
+      })
+      if (!result.success) {
+        throw new Error(result.error || 'Failed to create school')
       }
 
       console.log('[v0] School setup complete!')

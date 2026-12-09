@@ -17,7 +17,9 @@ export const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 8 // 8 hours, same as before
 
 export type AuthPayload =
   | { role: 'admin'; schoolId: string | null }
-  | { role: 'class'; classId: string; schoolId: string | null }
+  // teacherId: the teacher matched to the class at class-password login (if
+  // any), so PIN-managed schools can apply that teacher's subject limits.
+  | { role: 'class'; classId: string; schoolId: string | null; teacherId?: string | null }
   | { role: 'teacher'; teacherId: string; schoolId: string; name: string }
   | { role: 'super_admin' }
 

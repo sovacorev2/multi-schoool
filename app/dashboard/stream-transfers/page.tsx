@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useSchool } from '@/lib/school-context'
+import { transferLearner } from '@/app/actions/learners'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -69,18 +70,8 @@ export default function StreamTransfersPage() {
 
     setTransferring(learnerId)
     try {
-      const response = await fetch('/api/learners/promote', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          learnerId,
-          newClassId,
-          fromStream: selectedClassId,
-          toStream: newClassId
-        })
-      })
-
-      if (response.ok) {
+      const result = await transferLearner(learnerId, newClassId)
+      if (result.success) {
         setSuccessMessage('Learner transferred successfully')
         // Refresh learners list
         const refreshResponse = await fetch(`/api/learners?class_id=${selectedClassId}`)
@@ -89,7 +80,7 @@ export default function StreamTransfersPage() {
         
         setTimeout(() => setSuccessMessage(''), 3000)
       } else {
-        alert('Failed to transfer learner')
+        alert(result.error || 'Failed to transfer learner')
       }
     } catch (error) {
       console.error('[v0] Transfer error:', error)

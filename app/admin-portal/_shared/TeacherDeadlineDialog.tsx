@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { setSubjectDeadlineOverride } from '@/app/actions/exam-admin'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -82,15 +83,9 @@ export function TeacherDeadlineDialog({
     const value = editValues[subjectId]
     if (!value) return
     setSavingSubjectId(subjectId)
-    const supabase = createClient()
-    const isoValue = new Date(value).toISOString()
-
-    const { error } = await supabase
-      .from('teacher_deadline_overrides')
-      .upsert({ session_id: sessionId, subject_id: subjectId, deadline_datetime: isoValue }, { onConflict: 'session_id,subject_id' })
-
-    if (error) {
-      alert(`Failed to save deadline: ${error.message}`)
+    const result = await setSubjectDeadlineOverride(sessionId, subjectId, new Date(value).toISOString())
+    if (!result.success) {
+      alert(`Failed to save deadline: ${result.error}`)
     } else {
       await load()
       setEditValues(prev => ({ ...prev, [subjectId]: '' }))
@@ -100,15 +95,9 @@ export function TeacherDeadlineDialog({
 
   const clearOverride = async (subjectId: string) => {
     setSavingSubjectId(subjectId)
-    const supabase = createClient()
-    const { error } = await supabase
-      .from('teacher_deadline_overrides')
-      .delete()
-      .eq('session_id', sessionId)
-      .eq('subject_id', subjectId)
-
-    if (error) {
-      alert(`Failed to clear override: ${error.message}`)
+    const result = await setSubjectDeadlineOverride(sessionId, subjectId, null)
+    if (!result.success) {
+      alert(`Failed to clear override: ${result.error}`)
     } else {
       await load()
     }

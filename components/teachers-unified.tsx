@@ -2,7 +2,8 @@
 
 import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { getTeacherPinsForSchool } from '@/app/actions/auth'
+import { addTeacherAssignment, removeTeacherAssignment, removeAllTeacherAssignments } from '@/app/actions/teacher-assignments'
+import { getTeacherPinsForSchool, createTeacherAccount } from '@/app/actions/auth'
 import { updateTeacherAccount, deleteTeacherAccount } from '@/app/actions/admin-writes'
 import { sendTeacherWelcomeEmail } from '@/lib/email-service'
 import { sortClassesByLevel } from '@/lib/class-sort-utils'
@@ -174,20 +175,9 @@ export function TeachersUnified({ schoolId, schoolName, whatsappEnabled = false 
 
     setLoading(true)
     try {
-      const supabase = createClient()
-      const pin = Math.floor(1000 + Math.random() * 9000).toString()
-
-      const { error } = await supabase.from('teacher_accounts').insert({
-        school_id: schoolId,
-        email: newTeacher.email.trim(),
-        first_name: newTeacher.first_name.trim(),
-        last_name: newTeacher.last_name.trim(),
-        phone_number: newTeacher.phone_number.trim() || null,
-        pin: pin,
-        is_active: true,
-      })
-
-      if (error) throw error
+      const created = await createTeacherAccount(schoolId, newTeacher.email, newTeacher.first_name, newTeacher.last_name, newTeacher.phone_number)
+      if (!created.success || !created.teacher) throw new Error(created.error || 'Could not create the teacher')
+      const pin = created.teacher.pin
 
       setMessage({ type: 'success', text: `Teacher ${newTeacher.first_name} ${newTeacher.last_name} created with PIN: ${pin}` })
       setNewTeacher({ first_name: '', last_name: '', email: '', phone_number: '' })
@@ -209,17 +199,8 @@ export function TeachersUnified({ schoolId, schoolName, whatsappEnabled = false 
 
     setLoading(true)
     try {
-      const supabase = createClient()
-
-      const { error } = await supabase.from('teacher_assignments').insert({
-        school_id: schoolId,
-        user_id: selectedTeacher.id,
-        class_id: newAssignment.class_id,
-        subject_id: newAssignment.subject_id || null,
-        is_active: true,
-      })
-
-      if (error) throw error
+      const result = await addTeacherAssignment(schoolId, selectedTeacher.id, newAssignment.class_id, newAssignment.subject_id || null)
+      if (!result.success) throw new Error(result.error)
 
       setMessage({ type: 'success', text: 'Assignment added successfully' })
       setShowEditModal(false)
@@ -238,10 +219,8 @@ export function TeachersUnified({ schoolId, schoolName, whatsappEnabled = false 
 
     setLoading(true)
     try {
-      const supabase = createClient()
-      const { error } = await supabase.from('teacher_assignments').delete().eq('id', assignmentId)
-
-      if (error) throw error
+      const result = await removeTeacherAssignment(assignmentId)
+      if (!result.success) throw new Error(result.error)
 
       setMessage({ type: 'success', text: 'Assignment deleted' })
       loadData()
@@ -289,14 +268,9 @@ export function TeachersUnified({ schoolId, schoolName, whatsappEnabled = false 
 
     setLoading(true)
     try {
-      const supabase = createClient()
-
       // Delete all assignments first
-      await supabase
-        .from('teacher_assignments')
-        .delete()
-        .eq('user_id', teacherId)
-        .eq('school_id', schoolId)
+      const cleared = await removeAllTeacherAssignments(schoolId, teacherId)
+      if (!cleared.success) throw new Error(cleared.error)
 
       // Delete teacher
       const result = await deleteTeacherAccount(teacherId, schoolId)

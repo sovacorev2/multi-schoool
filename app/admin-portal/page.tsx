@@ -5,6 +5,7 @@ export const dynamic = 'force-dynamic'
 import React, { useState, useEffect, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useSchool } from '@/lib/school-context'
+import { setSessionLock, setSessionDeadline, deleteExamSession } from '@/app/actions/exam-admin'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -79,12 +80,10 @@ export default function AdminOverviewPage() {
   }, [currentSchool?.id])
 
   const toggleSessionLock = async (sessionId: string, currentLocked: boolean) => {
-    const supabase = createClient()
-    // Always stamp locked_by so this reads as a deliberate admin lock, not a stale
-    // "System - Deadline" value left over from an earlier auto-lock - per-teacher
-    // deadline overrides are only allowed to bypass the automatic deadline lock,
-    // never an admin's explicit one.
-    await supabase.from('sessions').update({ is_locked: !currentLocked, locked_by: !currentLocked ? 'Admin' : null }).eq('id', sessionId)
+    // Stamps locked_by 'Admin' so this reads as a deliberate admin lock, not a
+    // stale "System - Deadline" value left over from an earlier auto-lock.
+    const result = await setSessionLock(sessionId, !currentLocked)
+    if (!result.success) alert(result.error || 'Could not update the exam lock')
     loadDeadlines()
   }
 
@@ -93,11 +92,8 @@ export default function AdminOverviewPage() {
       setEditingDeadlineId(null)
       return
     }
-    const supabase = createClient()
-    await supabase
-      .from('sessions')
-      .update({ deadline_datetime: editingDeadlineValue ? new Date(editingDeadlineValue).toISOString() : null })
-      .eq('id', sessionId)
+    const result = await setSessionDeadline(sessionId, new Date(editingDeadlineValue).toISOString())
+    if (!result.success) alert(result.error || 'Could not save the deadline')
 
     setEditingDeadlineId(null)
     setEditingDeadlineValue('')
@@ -110,23 +106,11 @@ export default function AdminOverviewPage() {
 
     try {
       setDeletingSessionId(sessionId)
-      const supabase = createClient()
-
-      await supabase.from('marks').delete().eq('session_id', sessionId)
-      const { error } = await supabase.from('sessions').delete().eq('id', sessionId)
-      if (error) {
-        alert(`Failed to delete session: ${error.message}`)
+      const result = await deleteExamSession(sessionId)
+      if (!result.success) {
+        alert(`Failed to delete session: ${result.error}`)
         setDeletingSessionId(null)
         return
-      }
-
-      if (currentSchool) {
-        await supabase.from('activity_logs').insert({
-          school_id: currentSchool.id,
-          action: 'session_deleted',
-          details: `Deleted exam session: ${sessionLabel}`,
-          performed_by: 'Admin Portal',
-        })
       }
 
       setDeadlines(deadlines.filter(d => d.id !== sessionId))

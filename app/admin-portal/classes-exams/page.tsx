@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic'
 
 import React, { useState, useEffect, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { createExamType, updateExamType, deleteExamType as deleteExamTypeOnServer } from '@/app/actions/exam-admin'
 import { useSchool } from '@/lib/school-context'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -185,23 +186,13 @@ export default function ClassesExamsPage() {
   // --- Exam types ---
   const addExamType = async () => {
     if (!newExamType.trim() || !currentSchool) return
-    const supabase = createClient()
-    const { data, error } = await supabase
-      .from('exam_types')
-      .insert({
-        name: newExamType.trim(),
-        school_id: currentSchool.id,
-        allowed_class_ids: newExamTypeClasses.length > 0 ? newExamTypeClasses : null,
-      })
-      .select()
-      .single()
-
-    if (!error && data) {
-      setExamTypes([...examTypes, data as ExamType])
+    const result = await createExamType(currentSchool.id, newExamType, newExamTypeClasses.length > 0 ? newExamTypeClasses : null)
+    if (result.success && result.examType) {
+      setExamTypes([...examTypes, result.examType as ExamType])
       setNewExamType('')
       setNewExamTypeClasses([])
-    } else if (error) {
-      alert(`Failed to add exam type: ${error.message}`)
+    } else {
+      alert(`Failed to add exam type: ${result.error}`)
     }
   }
 
@@ -223,17 +214,9 @@ export default function ClassesExamsPage() {
       return
     }
     setSavingExamTypeEdit(true)
-    const supabase = createClient()
-    const { error } = await supabase
-      .from('exam_types')
-      .update({
-        name: editingExamTypeName.trim(),
-        allowed_class_ids: editingExamTypeClasses.length > 0 ? editingExamTypeClasses : null,
-      })
-      .eq('id', id)
-
-    if (error) {
-      alert(`Failed to update exam type: ${error.message}`)
+    const result = await updateExamType(id, editingExamTypeName, editingExamTypeClasses.length > 0 ? editingExamTypeClasses : null)
+    if (!result.success) {
+      alert(`Failed to update exam type: ${result.error}`)
       setSavingExamTypeEdit(false)
       return
     }
@@ -247,51 +230,15 @@ export default function ClassesExamsPage() {
   const deleteExamType = async (id: string) => {
     try {
       const examTypeName = examTypes.find(e => e.id === id)?.name || 'Unknown'
-      const supabase = createClient()
 
       const confirmMessage = `Are you sure you want to delete "${examTypeName}"?\n\nThis will also delete all associated exam sessions and marks.\n\nThis action cannot be undone.`
       if (!confirm(confirmMessage)) return
 
       setDeletingExamTypeId(id)
 
-      const { data: sessionsToDelete } = await supabase.from('sessions').select('id').eq('exam_type_id', id)
-      const sessionIds = sessionsToDelete?.map((s: { id: string }) => s.id) || []
-
-      if (sessionIds.length > 0) {
-        for (const sessionId of sessionIds) {
-          await supabase.from('audit_logs').delete().eq('session_id', sessionId)
-        }
-        for (const sessionId of sessionIds) {
-          await supabase.from('marks').delete().eq('session_id', sessionId)
-        }
-      }
-
-      try {
-        await supabase.from('analytics_sessions').delete().eq('exam_type_id', id)
-      } catch {
-        // non-fatal
-      }
-
-      if (sessionIds.length > 0) {
-        for (const sessionId of sessionIds) {
-          const { error: delErr } = await supabase.from('sessions').delete().eq('id', sessionId)
-          if (delErr) throw delErr
-        }
-      }
-
-      const { error: examTypeError } = await supabase
-        .from('exam_types')
-        .delete()
-        .eq('id', id)
-        .eq('school_id', currentSchool?.id)
-
-      if (examTypeError) {
-        const errorDetail = examTypeError.message || 'Unknown error'
-        if (errorDetail.includes('foreign key')) {
-          alert(`Cannot delete "${examTypeName}" because it is used by exam sessions.\n\nPlease delete the sessions first, then delete the exam type.`)
-        } else {
-          alert(`Failed to delete exam type: ${errorDetail}`)
-        }
+      const result = await deleteExamTypeOnServer(id)
+      if (!result.success) {
+        alert(`Failed to delete exam type: ${result.error}`)
         setDeletingExamTypeId(null)
         return
       }

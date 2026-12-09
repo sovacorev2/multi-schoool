@@ -4,6 +4,8 @@ export const dynamic = 'force-dynamic'
 
 import React, { useState, useEffect, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { getActivityLogs } from '@/app/actions/activity'
+import { updateSchoolProfile } from '@/app/actions/school-admin'
 import { useSchool } from '@/lib/school-context'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -38,7 +40,7 @@ export default function SettingsReportsPage() {
     const supabase = createClient()
     const [classesRes, logsRes] = await Promise.all([
       supabase.from('classes_public').select('id, name, display_order').eq('school_id', currentSchool.id).order('display_order'),
-      supabase.from('activity_logs').select('*').eq('school_id', currentSchool.id).order('created_at', { ascending: false }).limit(100),
+      getActivityLogs(currentSchool.id, { limit: 100 }).then((data) => ({ data: data as any[] })),
     ])
     if (classesRes.data) setClasses(sortClasses(classesRes.data as Class[]))
     if (logsRes.data) setAuditLogs(logsRes.data as AuditLog[])
@@ -49,31 +51,21 @@ export default function SettingsReportsPage() {
 
   const updateSchoolSettings = async () => {
     if (!school) return
-    const supabase = createClient()
-    const { error } = await supabase
-      .from('schools')
-      .update({
-        name: school.name,
-        short_name: school.short_name,
-        tagline: school.tagline,
-        email: school.email,
-        phone: school.phone,
-        address: school.address,
-        primary_color: school.primary_color,
-      })
-      .eq('id', school.id)
+    const result = await updateSchoolProfile(school.id, {
+      name: school.name,
+      short_name: school.short_name,
+      tagline: school.tagline,
+      email: school.email,
+      phone: school.phone,
+      address: school.address,
+      primary_color: school.primary_color,
+    })
 
-    if (!error) {
+    if (result.success) {
       setCurrentSchool(school as any)
       alert('School settings updated successfully!')
-      await supabase.from('activity_logs').insert({
-        school_id: school.id,
-        action: 'school_settings_updated',
-        details: 'Updated school information: name, contact, address, color',
-        performed_by: 'Admin Portal',
-      })
     } else {
-      alert('Failed to update school settings: ' + error.message)
+      alert('Failed to update school settings: ' + result.error)
     }
   }
 
@@ -227,7 +219,7 @@ export default function SettingsReportsPage() {
                       </div>
                       <div className="bg-yellow-100 border border-yellow-400 p-2 rounded">
                         <p className="text-sm font-mono font-bold text-yellow-800">
-                          Teacher PIN: {log.teacher_pin || 'Unknown'}
+                          Done by: {log.performed_by || 'Unknown'}
                         </p>
                       </div>
                       {log.details && (
