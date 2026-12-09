@@ -40,18 +40,9 @@ export async function transferLearner(
     .maybeSingle()
   if (!target || target.school_id !== access.schoolId) return { success: false, error: 'Target class not found in this school' }
 
-  const { data: updated, error } = await supabase
-    .from('learners')
-    .update({ class_id: target.id, stream_id: null })
-    .eq('id', learner.id)
-    .eq('class_id', learner.class_id) // no-op if someone moved them meanwhile
-    .select('id, name, class_id')
-    .maybeSingle()
-  if (error) {
-    console.error('[transferLearner]', error.message)
-    return { success: false, error: 'Failed to transfer learner' }
-  }
-  if (!updated) return { success: false, error: 'The learner was changed by someone else. Refresh and try again.' }
+  const moved = await recordedMove(access.schoolId, [learner.id], target.id, access.actor)
+  if (!moved.ok) return { success: false, error: moved.error }
+  const updated = { id: learner.id, name: learner.name, class_id: target.id }
 
   await logActivity({
     schoolId: access.schoolId,
@@ -125,7 +116,8 @@ export async function addLearners(classId: string, inputs: LearnerInput[]): Prom
   for (const input of inputs) {
     const c = cleanLearner(input)
     if (!c.ok) return { success: false, error: c.error }
-    rows.push({ ...c.row, class_id: classId, school_id: r.access.schoolId })
+    // In this class from this year on (past exams of the class do not list them)
+    rows.push({ ...c.row, class_id: classId, school_id: r.access.schoolId, class_since_year: new Date().getFullYear() })
   }
   const supabase = await createClient()
   const { data, error } = await supabase.from('learners').insert(rows).select()
@@ -209,6 +201,27 @@ export async function deleteLearner(learnerId: string): Promise<{ success: boole
   return { success: true }
 }
 
+/**
+ * Moves learners through the database function promote_learners (kind
+ * 'transfer'): all or nothing, recorded in learner_class_history, so past
+ * marklists still show them under the class they sat the exam in.
+ */
+async function recordedMove(schoolId: string, ids: string[], targetClassId: string, actor: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const supabase = await createClient()
+  const { error } = await supabase.rpc('promote_learners', {
+    p_school_id: schoolId,
+    p_academic_year: new Date().getFullYear(),
+    p_moves: ids.map((id) => ({ learner_id: id, to_class_id: targetClassId, to_status: 'active' })),
+    p_actor: actor,
+    p_kind: 'transfer',
+  })
+  if (error) {
+    console.error('[learners] move failed:', error.message)
+    return { ok: false, error: `Nothing was moved: ${error.message}` }
+  }
+  return { ok: true }
+}
+
 /** Move several learners of one class to another class of the same school. */
 export async function moveLearners(
   fromClassId: string,
@@ -230,16 +243,9 @@ export async function moveLearners(
   const inClass = await learnersInClass(ids, fromClassId)
   if (inClass.length !== ids.length) return { success: false, error: 'Some learners are no longer in this class. Refresh and try again.' }
 
-  const { data, error } = await supabase
-    .from('learners')
-    .update({ class_id: targetClassId, stream_id: null })
-    .in('id', ids)
-    .eq('class_id', fromClassId)
-    .select('id')
-  if (error) {
-    console.error('[moveLearners]', error.message)
-    return { success: false, error: 'Could not move the learners' }
-  }
+  const movedRes = await recordedMove(r.access.schoolId, ids, targetClassId, r.access.actor)
+  if (!movedRes.ok) return { success: false, error: movedRes.error }
+  const data = ids.map((id) => ({ id }))
   // Same details format as before: the Learners page reads these entries.
   await logActivity({
     schoolId: r.access.schoolId,

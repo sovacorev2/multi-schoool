@@ -113,6 +113,7 @@ export default function LearnersPage() {
         .from('learners')
         .select('id, name, class_id, admission_number, gender, parent_phone, birth_cert_number')
         .eq('class_id', currentClass.id)
+        .eq('status', 'active')
         .order('name', { ascending: true })
 
       if (learnersError) {
@@ -185,6 +186,7 @@ export default function LearnersPage() {
         .from('learners')
         .select('id')
         .eq('class_id', classId)
+        .eq('status', 'active')
       
       if (data) {
         setPromotedLearnersInTarget(new Set(data.map(l => l.id)))
@@ -294,6 +296,7 @@ export default function LearnersPage() {
         .from('learners')
         .select('id, name, admission_number')
         .eq('class_id', currentClass.id)
+        .eq('status', 'active')
         .or(`name.ilike.${name.trim()},admission_number.eq.${assessmentNumber.trim() || null}`)
 
       if (checkError) {

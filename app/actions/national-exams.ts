@@ -118,6 +118,47 @@ async function loadClass(schoolId: string, classId: string) {
   return { id: data.id as string, name: data.name as string, schoolName: school?.name ?? '', schoolActive: school?.is_active !== false }
 }
 
+type LearnerLite = { id: string; name: string; admission_number: string | null; class_id: string }
+
+/**
+ * The class's learners for an exam year: current learners who were already
+ * in the class that year, plus learners promoted or completed out of it at
+ * the end of that year (results are released after the promotion).
+ * Learners who only joined the class later are left out.
+ */
+async function examCohort(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  classId: string,
+  year: number,
+): Promise<{ data: LearnerLite[] | null; error: { message: string } | null }> {
+  const [current, history] = await Promise.all([
+    supabase
+      .from('learners')
+      .select('id, name, admission_number, class_id')
+      .eq('class_id', classId)
+      .eq('status', 'active')
+      .or(`class_since_year.is.null,class_since_year.lte.${year}`)
+      .order('name'),
+    supabase
+      .from('learner_class_history')
+      .select('learner_id, promotion_batches!inner(kind)')
+      .eq('from_class_id', classId)
+      .eq('academic_year', year)
+      .eq('undone', false)
+      .eq('promotion_batches.kind', 'promotion'),
+  ])
+  if (current.error || history.error) return { data: null, error: current.error || history.error }
+  const rows = (current.data || []) as LearnerLite[]
+  const have = new Set(rows.map((l) => l.id))
+  const movedIds = [...new Set((history.data || []).map((h) => h.learner_id as string))].filter((id) => !have.has(id))
+  for (let i = 0; i < movedIds.length; i += 150) {
+    const { data, error } = await supabase.from('learners').select('id, name, admission_number, class_id').in('id', movedIds.slice(i, i + 150))
+    if (error) return { data: null, error }
+    rows.push(...((data || []) as LearnerLite[]))
+  }
+  return { data: rows, error: null }
+}
+
 /** Classes in the school that sit a national exam, with entry progress. Admin only. */
 export async function listNationalExamClasses(
   schoolId: string,
@@ -143,10 +184,27 @@ export async function listNationalExamClasses(
   const classIds = examClasses.map((c) => c.id)
   // Exact per-class counts: a plain select would silently cap at the API's
   // 1000-row default for a large multi-stream school.
+  // Learners who sat the exam that year: current learners who were already
+  // in the class, plus those promoted or completed at the end of that year.
   const learnerCounts = await Promise.all(
-    examClasses.map((c) =>
-      supabase.from('learners').select('id', { count: 'exact', head: true }).eq('class_id', c.id).then((r) => r.count ?? 0)
-    )
+    examClasses.map(async (c) => {
+      const [inClass, movedOn] = await Promise.all([
+        supabase
+          .from('learners')
+          .select('id', { count: 'exact', head: true })
+          .eq('class_id', c.id)
+          .eq('status', 'active')
+          .or(`class_since_year.is.null,class_since_year.lte.${year}`),
+        supabase
+          .from('learner_class_history')
+          .select('id, promotion_batches!inner(kind)', { count: 'exact', head: true })
+          .eq('from_class_id', c.id)
+          .eq('academic_year', year)
+          .eq('undone', false)
+          .eq('promotion_batches.kind', 'promotion'),
+      ])
+      return (inClass.count ?? 0) + (movedOn.count ?? 0)
+    })
   )
   const [{ data: candidates }] = await Promise.all([
     supabase
@@ -190,7 +248,7 @@ export async function getNationalExamSheet(input: {
 
   const supabase = await createClient()
   const [{ data: learners, error: lErr }, { data: candidates, error: cErr }] = await Promise.all([
-    supabase.from('learners').select('id, name, admission_number').eq('class_id', classId).order('name'),
+    examCohort(supabase, classId, year),
     supabase
       .from('national_exam_candidates')
       .select('id, learner_id, learner_name, class_id, assessment_number, entered_by, updated_at, national_exam_results ( subject_code, points )')
@@ -224,7 +282,7 @@ export async function getNationalExamSheet(input: {
       id: l.id,
       name: l.name,
       admissionNumber: l.admission_number ?? null,
-      inClass: true,
+      inClass: l.class_id === classId,
       editable: true,
       assessmentNumber: c?.assessment_number ?? null,
       points: toPoints(c),

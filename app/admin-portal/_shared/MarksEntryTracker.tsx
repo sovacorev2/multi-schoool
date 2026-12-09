@@ -8,6 +8,7 @@ import { ClipboardCheck, ChevronDown, ChevronRight } from 'lucide-react'
 import { sortClasses } from './utils'
 import type { Deadline } from './types'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
+import { groupRostersBySession } from '@/lib/session-learners'
 
 type SubjectStatus = 'none' | 'partial' | 'complete' | 'unassigned'
 
@@ -87,7 +88,7 @@ export function MarksEntryTracker({ schoolId, deadlines }: { schoolId: string; d
 
     const [classesRes, sessionsRes] = await Promise.all([
       supabase.from('classes_public').select('id, name').eq('school_id', schoolId).order('display_order'),
-      supabase.from('sessions').select('id, class_id').eq('school_id', schoolId).eq('term', term).eq('year', year).eq('exam_type_id', examTypeRow.id),
+      supabase.from('sessions').select('id, class_id, year').eq('school_id', schoolId).eq('term', term).eq('year', year).eq('exam_type_id', examTypeRow.id),
     ])
 
     const classes = classesRes.data || []
@@ -101,8 +102,8 @@ export function MarksEntryTracker({ schoolId, deadlines }: { schoolId: string; d
     // lose data past row 1000 and everything past it looks "not entered".
     const [subjectsRes, learners, assignmentsRes, teachersRes, marks] = await Promise.all([
       supabase.from('subjects').select('id, name, class_id').in('class_id', classIds),
-      fetchAllRows<{ id: string; class_id: string }>((from, to) =>
-        supabase.from('learners').select('id, class_id').in('class_id', classIds).order('id').range(from, to)
+      fetchAllRows<{ id: string; class_id: string; status: string | null; class_since_year: number | null }>((from, to) =>
+        supabase.from('learners').select('id, class_id, status, class_since_year').in('class_id', classIds).order('id').range(from, to)
       ),
       supabase.from('teacher_assignments').select('user_id, class_id, subject_id').eq('school_id', schoolId).eq('is_active', true).not('subject_id', 'is', null),
       supabase.from('teacher_accounts_public').select('id, first_name, last_name').eq('school_id', schoolId),
@@ -124,8 +125,10 @@ export function MarksEntryTracker({ schoolId, deadlines }: { schoolId: string; d
       assignments.map((a: any) => [`${a.class_id}|${a.subject_id}`, teacherNameById.get(a.user_id) || null])
     )
 
+    // Learners expected for this exam per class (who sat it, see lib/promotion.ts)
+    const rosterByClass = await groupRostersBySession(supabase, learners, sessions as any[], marks)
     const learnerCountByClass = new Map<string, number>()
-    learners.forEach((l: any) => learnerCountByClass.set(l.class_id, (learnerCountByClass.get(l.class_id) || 0) + 1))
+    rosterByClass.forEach((rows, classId) => learnerCountByClass.set(classId, rows.length))
 
     const subjectsByClass = new Map<string, any[]>()
     subjects.forEach((s: any) => {

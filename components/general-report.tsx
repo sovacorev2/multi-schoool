@@ -212,15 +212,9 @@ export function GeneralReport({
         }
       }
 
-      // Fetch all learners in sibling classes for cross-stream ranking
-      let allLearnersInLevel: any[] = []
-      if (siblingClassIds.length > 0) {
-        const { data: levelLearners } = await supabase
-          .from('learners')
-          .select('id, class_id')
-          .in('class_id', siblingClassIds)
-        allLearnersInLevel = levelLearners ?? []
-      }
+      // Other streams of this level (cross-stream ranking is based on their
+      // marks, so it stays right for past exams after a promotion)
+      const uniqueSiblingIds = siblingClassIds.filter((id: string) => id !== currentClass.id)
 
       // Build per-learner data
       const learnersData: LearnerReportData[] = learners.map(learner => {
@@ -355,14 +349,8 @@ export function GeneralReport({
       // allMarks only contains sessions for the current class, so sibling learners
       // need a separate query keyed on their sessions (same exam_type/term/year).
       let crossStreamDone = false
-      if (allLearnersInLevel.length > learners.length && chosenSessions.length > 0) {
+      if (uniqueSiblingIds.length > 0 && chosenSessions.length > 0) {
         try {
-          // Collect sibling class IDs (exclude current class)
-          const siblingOnlyIds = allLearnersInLevel
-            .map((l: any) => l.class_id)
-            .filter((id: string) => id !== currentClass.id)
-          const uniqueSiblingIds = [...new Set(siblingOnlyIds)] as string[]
-
           if (uniqueSiblingIds.length > 0) {
             // Use same exam_type/term/year as chosen sessions but for sibling classes
             const siblingMarksAll: Array<{ learner_id: string; score: number }> = []

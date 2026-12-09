@@ -14,6 +14,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import {
   Shield, Eye, EyeOff, Settings, Clock, ArrowLeft,
   GraduationCap, Users, Lock, LogOut, CalendarClock, FolderOpen, Award,
+  ArrowUpCircle,
 } from 'lucide-react'
 import { AdminPWARegistration } from '@/components/admin-pwa-registration'
 import { SchoolLockedScreen } from '@/components/school-locked-screen'
@@ -26,6 +27,7 @@ const BASE_NAV_ITEMS = [
   { href: '/admin-portal', label: 'Overview', icon: Clock, exact: true },
   { href: '/admin-portal/classes-exams', label: 'Classes & Exams', icon: GraduationCap },
   { href: '/admin-portal/national-exams', label: 'National Exams', icon: Award },
+  { href: '/admin-portal/promotions', label: 'Promotions', icon: ArrowUpCircle },
   { href: '/admin-portal/teachers', label: 'Teachers', icon: Users },
   { href: '/admin-portal/access', label: 'Access & Passwords', icon: Lock },
   { href: '/admin-portal/settings', label: 'Settings & Reports', icon: Settings },

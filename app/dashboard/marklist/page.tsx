@@ -38,6 +38,7 @@ import { FloatingAnalysisButton } from '@/components/floating-analysis-button'
 import { getStoredTeacherId } from '@/lib/teacher-permissions'
 import { AdminPasswordGate, useAdminPrintGate } from '@/components/admin-password-gate'
 import { transferLearner } from '@/app/actions/learners'
+import { fetchClassRoster, activeOnly, rosterForSession, groupRostersBySession, ROSTER_COLUMNS, type RosterRow } from '@/lib/session-learners'
 
 
 
@@ -65,6 +66,8 @@ export default function MarklistPage() {
   const [sessions, setSessions] = useState<SessionWithExamType[]>([])
   const [subjects, setSubjects] = useState<Subject[]>([])
   const [learners, setLearners] = useState<Learner[]>([])
+  // Everyone listed under the class (incl. completed); `learners` is the list for the selected exam.
+  const [classRoster, setClassRoster] = useState<RosterRow[]>([])
   const [marks, setMarks] = useState<Mark[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [selectedSessionId, setSelectedSessionId] = useState<string>('')
@@ -227,7 +230,7 @@ export default function MarklistPage() {
       const [sessionsData, subjectsData, learnersData] = await Promise.all([
         cachedFetch(`sessions:${classId}`, () => supabase.from('sessions').select('id, class_id, school_id, exam_type_id, term, year, is_locked, deadline_datetime, exam_types(id, name, display_order)').eq('class_id', classId).then(r => r.data ?? []), TTL.SHORT),
         cachedFetch(`subjects:${classId}`, () => supabase.from('subjects').select('id, name, class_id').eq('class_id', classId).order('name').then(r => r.data ?? []), TTL.STATIC),
-        cachedFetch(`learners:v2:${classId}`, () => supabase.from('learners').select('id, name, class_id, parent_phone, gender').eq('class_id', classId).order('name').then(r => r.data ?? []), TTL.STATIC),
+        fetchClassRoster(supabase, classId),
       ])
       // Wrap in response-shaped objects so existing destructuring still works
       const sessionsRes = { data: sessionsData, error: null }
@@ -237,7 +240,8 @@ export default function MarklistPage() {
       // Only show exam sessions (those with exam_type_id) - these are created by teachers
       setSessions((sessionsRes.data || []).filter(s => s.exam_type_id !== null))
       setSubjects(subjectsRes.data || [])
-      setLearners(learnersRes.data || [])
+      setClassRoster((learnersRes.data || []) as RosterRow[])
+      setLearners(activeOnly((learnersRes.data || []) as RosterRow[]) as any)
     } catch (err) {
       // Network error - use empty data for now
       setSessions([])
@@ -262,14 +266,18 @@ export default function MarklistPage() {
         () => supabase.from('marks').select('id, session_id, learner_id, subject_id, score').eq('session_id', selectedSessionId).then(r => r.data ?? []),
         TTL.MARKS
       )
-      setMarks(data)
       const session = sessions.find((s) => s.id === selectedSessionId)
+      // Learners who belong to this exam (after a promotion an old exam still
+      // lists the learners who sat it, not the new intake).
+      const roster = await rosterForSession(supabase, classRoster, data as { learner_id: string }[], session?.year)
+      setLearners(roster as any)
+      setMarks(data)
       setSelectedSession(session || null)
       setTeacherName(currentClass?.teacher_name || '')
     }
 
     fetchMarks()
-  }, [selectedSessionId, sessions])
+  }, [selectedSessionId, sessions, classRoster])
 
   // Fetch school-wide performance data
   const fetchSchoolPerformance = useCallback(async () => {
@@ -329,8 +337,8 @@ export default function MarklistPage() {
       // lose data past row 1000 and everything past it looks "not entered".
       const [subjectsRes2, allLearners, allMarks] = await Promise.all([
         supabase.from('subjects').select('id, name, class_id').in('class_id', classIds),
-        fetchAllRows<{ id: string; name: string; class_id: string; gender: string | null }>((from, to) =>
-          supabase.from('learners').select('id, name, class_id, gender').in('class_id', classIds).order('id').range(from, to)
+        fetchAllRows<{ id: string; name: string; class_id: string; gender: string | null; status?: string | null; class_since_year?: number | null }>((from, to) =>
+          supabase.from('learners').select('id, name, class_id, gender, status, class_since_year').in('class_id', classIds).order('id').range(from, to)
         ),
         sessionIds.length > 0
           ? fetchAllRows<{ session_id: string; subject_id: string; score: number | null; learner_id: string }>((from, to) =>
@@ -352,11 +360,8 @@ export default function MarklistPage() {
         subjectsByClassId.get(s.class_id).push(s)
       })
       
-      const learnersByClassId = new Map()
-      allLearners?.forEach(l => {
-        if (!learnersByClassId.has(l.class_id)) learnersByClassId.set(l.class_id, [])
-        learnersByClassId.get(l.class_id).push(l)
-      })
+      // Per class: the learners who belong to that class's exam (see lib/promotion.ts)
+      const learnersByClassId: Map<string, any[]> = await groupRostersBySession(supabase, (allLearners || []) as any[], (allSessions || []) as any[], (allMarks || []) as any[])
       
       const marksBySessionId = new Map()
       allMarks?.forEach(m => {
@@ -668,8 +673,8 @@ export default function MarklistPage() {
         cachedFetch(`subjects:batch:${streamClassIds.join(',')}`, () =>
           supabase.from('subjects').select('id, name, class_id').in('class_id', streamClassIds).then(r => r.data ?? []),
           TTL.STATIC),
-        cachedFetch(`learners:batch:${streamClassIds.join(',')}`, () =>
-          supabase.from('learners').select('id, name, class_id').in('class_id', streamClassIds).then(r => r.data ?? []),
+        cachedFetch(`learners:batch:v3:${streamClassIds.join(',')}`, () =>
+          supabase.from('learners').select('id, name, class_id, status, class_since_year').in('class_id', streamClassIds).then(r => r.data ?? []),
           TTL.STATIC),
       ])
 
@@ -694,11 +699,8 @@ export default function MarklistPage() {
         subjectsByClassId.get(s.class_id).push(s)
       })
       
-      const learnersByClassId = new Map()
-      allLearners?.forEach(l => {
-        if (!learnersByClassId.has(l.class_id)) learnersByClassId.set(l.class_id, [])
-        learnersByClassId.get(l.class_id).push(l)
-      })
+      // Per class: the learners who belong to that class's exam (see lib/promotion.ts)
+      const learnersByClassId: Map<string, any[]> = await groupRostersBySession(supabase, (allLearners || []) as any[], (allSessions || []) as any[], (allMarks || []) as any[])
       
       const marksBySessionId = new Map()
       allMarks?.forEach(m => {
@@ -928,13 +930,16 @@ export default function MarklistPage() {
 
         const sessionId = classSessions?.[0]?.id
 
-        const [clsSubjects, clsLearners, clsMarks] = await Promise.all([
+        const [clsSubjects, clsRoster, clsMarks] = await Promise.all([
           cachedFetch(`subjects:${cls.id}`, () => supabase.from('subjects').select('id, name, class_id').eq('class_id', cls.id).order('name').then(r => r.data ?? []), TTL.STATIC),
-          cachedFetch(`learners:v2:${cls.id}`, () => supabase.from('learners').select('id, name, class_id, parent_phone, gender').eq('class_id', cls.id).order('name').then(r => r.data ?? []), TTL.STATIC),
+          fetchClassRoster(supabase, cls.id),
           sessionId
             ? cachedFetch(`marks:${sessionId}`, () => supabase.from('marks').select('id, session_id, learner_id, subject_id, score').eq('session_id', sessionId).then(r => r.data ?? []), TTL.MARKS)
             : Promise.resolve([]),
         ])
+
+        // The learners who belong to this stream's exam (see lib/promotion.ts)
+        const clsLearners = await rosterForSession(supabase, clsRoster, clsMarks as { learner_id: string }[], classSessions?.[0]?.year)
 
         clsSubjects.forEach(subj => {
           if (!allSubjectsMap.has(subj.name)) {
@@ -1134,12 +1139,15 @@ export default function MarklistPage() {
     supabase.from('marks').select('learner_id, subject_id, score').eq('session_id', currentSessionForComparison.id),
     supabase.from('marks').select('learner_id, subject_id, score').eq('session_id', previousSession.id),
     isSameClass ? Promise.resolve({ data: subjects }) : supabase.from('subjects').select('id, name, class_id').eq('class_id', targetClassId).order('name'),
-    isSameClass ? Promise.resolve({ data: learners }) : supabase.from('learners').select('id, name, class_id, parent_phone, gender').eq('class_id', targetClassId).order('name'),
+    isSameClass ? Promise.resolve(null) : fetchClassRoster(supabase, targetClassId),
   ])
 
       const targetSubjects = (targetSubjectsRes.data || []) as typeof subjects
-      const targetLearners = (targetLearnersRes.data || []) as typeof learners
       const currentMarks = currentMarksRes.data || []
+      // Learners who sat the current exam (not whoever is in the class today)
+      const targetLearners = (targetLearnersRes
+        ? await rosterForSession(supabase, targetLearnersRes, currentMarks, currentSessionForComparison.year)
+        : learners) as typeof learners
       const previousMarks = previousMarksRes.data || []
 
 
@@ -5117,6 +5125,7 @@ function StreamTransfersContent({ currentClass, allClasses, subjects }: any) {
           .from('learners')
           .select('id, name, class_id')
           .eq('class_id', currentClass.id)
+          .eq('status', 'active')
           .order('name')
         
         if (error) throw error

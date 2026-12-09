@@ -198,10 +198,12 @@ const BASE_TERMS = ['Term 1', 'Term 2', 'Term 3']
  * Creates a school with its admin password, classes, default exam types and
  * base sessions, all on the server. SECURITY: this used to be a chain of
  * browser writes with the public key (and stored the class passwords in
- * plain text). Registration stays open to the public, as before, but is
+ * plain text). Super admin only (it used to be open to the public); also
  * validated, rate limited per IP, and cleaned up if a step fails.
  */
 export async function registerSchool(input: RegisterSchoolInput): Promise<{ success: boolean; error?: string; schoolId?: string; code?: string }> {
+  // ShuleTech staff only: this page used to be open to anyone on the internet.
+  if (!(await getIdentity()).superAdmin) return { success: false, error: 'Please log in as the super admin first.' }
   const ip = await clientIp()
   if (!(await consumeQuota(`register-school:${ip}`, 3))) {
     return { success: false, error: 'Too many schools registered from this network. Please wait 15 minutes or contact ShuleTech.' }

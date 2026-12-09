@@ -13,6 +13,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
+import { belongsToSession, type RosterLearner } from '@/lib/promotion'
 
 export interface GradeRanking {
   byLearner: Record<string, number>
@@ -51,8 +52,8 @@ export async function fetchGradeRanking(
   if (gradeClassIds.length === 0) return null
 
   const [gradeLearners, gradeMarks] = await Promise.all([
-    fetchAllRows<{ id: string }>((from, to) =>
-      supabase.from('learners').select('id').in('class_id', gradeClassIds).order('id').range(from, to)
+    fetchAllRows<RosterLearner>((from, to) =>
+      supabase.from('learners').select('id, status, class_since_year').in('class_id', gradeClassIds).order('id').range(from, to)
     ),
     fetchAllRows<{ learner_id: string; score: number | null }>((from, to) =>
       supabase
@@ -80,5 +81,11 @@ export async function fetchGradeRanking(
     byLearner[id] = index > 0 && total === sorted[index - 1][1] ? byLearner[sorted[index - 1][0]] : index + 1
   })
 
-  return { byLearner, totalInGrade: gradeLearners.length, gradeName, classCount: gradeClassIds.length }
+  // Learners who sat this exam: the grade's learners for that year plus
+  // anyone with marks who has moved up or completed since (lib/promotion.ts).
+  const marked = new Set(gradeMarks.map((m) => m?.learner_id).filter(Boolean) as string[])
+  const enrolled = new Set(gradeLearners.filter((l) => belongsToSession(l, session.year, marked)).map((l) => l.id))
+  for (const id of marked) enrolled.add(id)
+
+  return { byLearner, totalInGrade: enrolled.size, gradeName, classCount: gradeClassIds.length }
 }

@@ -53,7 +53,7 @@ export default function AdminOverviewPage() {
         
         const [classesRes, learnersRes, sessionsRes, logsRes, teachersRes] = await Promise.all([
           supabase.from("classes_public").select("id", { count: "exact" }),
-          supabase.from("learners").select("id", { count: "exact" }),
+          supabase.from("learners").select("id", { count: "exact" }).eq("status", "active"),
           supabase.from("sessions").select("*"),
           currentSchool?.id ? getActivityLogs(currentSchool.id, { limit: 5 }).then((data) => ({ data: data as any[] })) : Promise.resolve({ data: [] }),
           currentSchool?.id ? supabase.from("teacher_accounts_public").select("id", { count: "exact" }).eq('school_id', currentSchool.id) : Promise.resolve({ count: 0 })

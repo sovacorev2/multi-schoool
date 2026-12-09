@@ -49,7 +49,7 @@ export default function AdminClassesPage() {
     
     const [classesRes, learnersRes] = await Promise.all([
       supabase.from("classes_public").select("*").order("display_order"),
-      supabase.from("learners").select("class_id"),
+      supabase.from("learners").select("class_id").eq("status", "active"),
     ])
     
     if (classesRes.data) {

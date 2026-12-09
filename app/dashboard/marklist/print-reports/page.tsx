@@ -4,6 +4,7 @@ import { useSearchParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useSchool } from '@/lib/school-context'
+import { fetchClassRoster, rosterForSession } from '@/lib/session-learners'
 import { getGradeLevelByClass } from '@/lib/grading-utils'
 
 // Helper function to generate automatic teacher comment based on average performance level
@@ -30,7 +31,7 @@ function getAutoTeacherComment(averageLevel: string): string {
 }
 
 interface StudentReport {
-  learner: { id: string; name: string; admission_number: string }
+  learner: { id: string; name: string; admission_number: string | null }
   marks: Record<string, number | null>
   total: number
   rank: number
@@ -92,12 +93,13 @@ export default function PrintReportsPage() {
         if (classId && sessionId) {
           if (isBulk) {
             // Bulk: fetch all learners in the class + all marks in parallel
-            const [learnersRes, marksRes] = await Promise.all([
-              supabase.from('learners').select('id, name, admission_number').eq('class_id', classId).order('name'),
+            const [classRoster, marksRes] = await Promise.all([
+              fetchClassRoster(supabase, classId),
               supabase.from('marks').select('learner_id, subject_id, score').eq('session_id', sessionId),
             ])
-            const learners = learnersRes.data
             const marksData = marksRes.data
+            // The learners who sat this exam (see lib/promotion.ts)
+            const learners = await rosterForSession(supabase, classRoster, marksData || [], sessionData?.year)
 
             if (learners) {
               const reportsList = learners.map(learner => {
@@ -122,14 +124,15 @@ export default function PrintReportsPage() {
             }
           } else if (studentIds.length > 0) {
             // Single / selected students: fetch only those learners + all class marks for ranking
-            const [learnersRes, allLearnersRes, marksRes] = await Promise.all([
+            const [learnersRes, classRoster, marksRes] = await Promise.all([
               supabase.from('learners').select('id, name, admission_number').in('id', studentIds),
-              supabase.from('learners').select('id').eq('class_id', classId),
+              fetchClassRoster(supabase, classId),
               supabase.from('marks').select('learner_id, subject_id, score').eq('session_id', sessionId),
             ])
             const learners = learnersRes.data
-            const allLearners = allLearnersRes.data || []
             const marksData = marksRes.data
+            // Rank against everyone who sat this exam
+            const allLearners = await rosterForSession(supabase, classRoster, marksData || [], sessionData?.year)
 
             if (learners) {
               const reportsList = learners.map(learner => {

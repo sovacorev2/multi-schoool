@@ -131,7 +131,7 @@ export default function SchoolSelectionPage() {
           </div>
         )}
 
-        {/* Add New School Button */}
+        {/* Add New School Button (the page itself requires the super admin login) */}
         <div className="mt-8 text-center">
           <Button
             variant="outline"

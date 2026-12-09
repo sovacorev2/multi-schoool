@@ -5,6 +5,7 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { registerSchool } from '@/app/actions/school-admin'
+import { checkSuperAdminAuth } from '@/app/actions/auth'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -49,6 +50,11 @@ export default function SetupSchoolPage() {
   const [success, setSuccess] = useState(false)
   const [generatedLink, setGeneratedLink] = useState('')
   const [copied, setCopied] = useState(false)
+  // Registering a school is for ShuleTech staff only (super admin login).
+  const [allowed, setAllowed] = useState<boolean | null>(null)
+  useEffect(() => {
+    checkSuperAdminAuth().then(setAllowed).catch(() => setAllowed(false))
+  }, [])
 
   // Logo upload state
   const [logoFile, setLogoFile] = useState<File | null>(null)
@@ -372,6 +378,21 @@ export default function SetupSchoolPage() {
   }
 
   // Success screen
+  if (allowed === null) {
+    return <div className="min-h-screen flex items-center justify-center text-muted-foreground">Checking access...</div>
+  }
+  if (!allowed) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4">
+        <div className="max-w-md text-center space-y-4">
+          <h1 className="text-xl font-semibold">School registration is handled by ShuleTech</h1>
+          <p className="text-sm text-muted-foreground">To add a new school, contact ShuleTech support. ShuleTech staff: log in to the super admin portal first.</p>
+          <Button onClick={() => router.push('/super-admin')}>Super admin login</Button>
+        </div>
+      </div>
+    )
+  }
+
   if (success) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-green-50 to-emerald-50 flex items-center justify-center p-4">

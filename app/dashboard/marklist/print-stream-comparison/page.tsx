@@ -6,6 +6,7 @@ import { useEffect, useState, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useSchool } from '@/lib/school-context'
 import { cachedFetch, TTL } from '@/lib/query-cache'
+import { groupRostersBySession } from '@/lib/session-learners'
 
 interface StreamData {
   name: string
@@ -68,7 +69,7 @@ export default function PrintStreamComparisonPage() {
 
       // 3 parallel batch queries instead of N×3 sequential queries
       const [streamSessions, allSubjectsData, allLearnersData] = await Promise.all([
-        supabase.from('sessions').select('id, class_id')
+        supabase.from('sessions').select('id, class_id, exam_type_id, term, year')
           .in('class_id', streamClassIds)
           .eq('term', sessionData?.term)
           .eq('year', sessionData?.year)
@@ -77,8 +78,8 @@ export default function PrintStreamComparisonPage() {
         cachedFetch(`subjects:batch:${streamClassIds.join(',')}`, () =>
           supabase.from('subjects').select('id, name, class_id').in('class_id', streamClassIds).then(r => r.data ?? []),
           TTL.STATIC),
-        cachedFetch(`learners:batch:${streamClassIds.join(',')}`, () =>
-          supabase.from('learners').select('id, name, class_id').in('class_id', streamClassIds).then(r => r.data ?? []),
+        cachedFetch(`learners:batch:v3:${streamClassIds.join(',')}`, () =>
+          supabase.from('learners').select('id, name, class_id, status, class_since_year').in('class_id', streamClassIds).then(r => r.data ?? []),
           TTL.STATIC),
       ])
 
@@ -89,11 +90,13 @@ export default function PrintStreamComparisonPage() {
             supabase.from('marks').select('learner_id, subject_id, score, session_id').in('session_id', sessionIds).then(r => r.data ?? []),
             TTL.MARKS)
         : []
+      // Per stream: the learners who sat this exam (see lib/promotion.ts)
+      const rosterByClass = await groupRostersBySession(supabase, allLearnersData as any[], streamSessions as any[], allMarksData as any[])
 
       for (const cls of streamClasses) {
         const clsSessionId = sessionByClassId.get(cls.id)
         const clsSubjects = allSubjectsData.filter((s: any) => s.class_id === cls.id)
-        const clsLearners = allLearnersData.filter((l: any) => l.class_id === cls.id)
+        const clsLearners: any[] = rosterByClass.get(cls.id) || []
         const clsMarks = clsSessionId ? allMarksData.filter((m: any) => m.session_id === clsSessionId) : []
 
         // Calculate per-subject stats

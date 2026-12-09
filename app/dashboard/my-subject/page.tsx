@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useClass } from "@/lib/class-context";
 import { useSchool } from "@/lib/school-context";
+import { fetchClassRoster, rosterForSession } from "@/lib/session-learners";
 import { getStoredTeacherId, getTeacherSubjectsInClass } from "@/lib/teacher-permissions";
 import { getSubjectLevelPoints } from "@/lib/grading-utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -127,10 +128,14 @@ export default function MySubjectPage() {
     (async () => {
       setIsLoadingResults(true);
       const supabase = createClient();
-      const [{ data: learnersData }, { data: marksData }] = await Promise.all([
-        supabase.from("learners").select("id, name").eq("class_id", currentClass.id).order("name"),
+      const [learnersData, { data: marksData }] = await Promise.all([
+        fetchClassRoster(supabase, currentClass.id),
         supabase.from("marks").select("learner_id, score").eq("session_id", selectedSessionId).eq("subject_id", selectedSubjectId),
       ]);
+      if (cancelled) return;
+      // The learners who sat this exam (see lib/promotion.ts)
+      const sessionYear = sessions.find((s) => s.id === selectedSessionId)?.year;
+      const roster = await rosterForSession(supabase, learnersData, marksData || [], sessionYear);
       if (cancelled) return;
 
       const map: Record<string, number | null> = {};
@@ -138,7 +143,7 @@ export default function MySubjectPage() {
         map[m.learner_id] = m.score;
       });
 
-      setLearners(learnersData || []);
+      setLearners(roster);
       setScores(map);
       setIsLoadingResults(false);
     })();
@@ -146,7 +151,7 @@ export default function MySubjectPage() {
     return () => {
       cancelled = true;
     };
-  }, [currentClass?.id, selectedSessionId, selectedSubjectId]);
+  }, [currentClass?.id, selectedSessionId, selectedSubjectId, sessions]);
 
   const isLowerGradePointsEntry = useMemo(() => {
     const isKimwangarc = currentSchool?.code?.toLowerCase() === "kimwangarc";

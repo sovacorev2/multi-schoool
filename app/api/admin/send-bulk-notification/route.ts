@@ -42,6 +42,7 @@ export async function POST(req: NextRequest) {
     .from('learners')
     .select('id, name, parent_phone')
     .in('class_id', ownClassIds)
+    .eq('status', 'active')
     .not('parent_phone', 'is', null)
   if (error) {
     console.error('[send-bulk-notification] error fetching learners:', error.message)

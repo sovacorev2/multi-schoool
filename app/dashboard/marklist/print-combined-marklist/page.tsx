@@ -5,6 +5,7 @@ import React, { useEffect, useState, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useSchool } from '@/lib/school-context'
 import { cachedFetch, TTL } from '@/lib/query-cache'
+import { groupRostersBySession } from '@/lib/session-learners'
 import { getSubjectDisplay } from '@/lib/subject-utils'
 import { getGradeLevelByClass } from '@/lib/grading-utils'
 
@@ -89,8 +90,8 @@ export default function PrintCombinedMarklistPage() {
         cachedFetch(`subjects:batch:${streamClassIds.join(',')}`, () =>
           supabase.from('subjects').select('id, name, class_id').in('class_id', streamClassIds).order('name').then(r => r.data ?? []),
           TTL.STATIC),
-        cachedFetch(`learners:batch:${streamClassIds.join(',')}`, () =>
-          supabase.from('learners').select('id, name, class_id').in('class_id', streamClassIds).order('name').then(r => r.data ?? []),
+        cachedFetch(`learners:batch:v3:${streamClassIds.join(',')}`, () =>
+          supabase.from('learners').select('id, name, class_id, status, class_since_year').in('class_id', streamClassIds).order('name').then(r => r.data ?? []),
           TTL.STATIC),
       ])
 
@@ -101,11 +102,13 @@ export default function PrintCombinedMarklistPage() {
             supabase.from('marks').select('learner_id, subject_id, score, session_id').in('session_id', sessionIds).then(r => r.data ?? []),
             TTL.MARKS)
         : []
+      // Per stream: the learners who sat this exam (see lib/promotion.ts)
+      const rosterByClass = await groupRostersBySession(supabase, allLearnersData as any[], streamSessions as any[], allMarksData as any[])
 
       for (const cls of streamClasses) {
         const clsSessionId = sessionByClassId.get(cls.id)
         const clsSubjects = allSubjectsData.filter((s: any) => s.class_id === cls.id)
-        const clsLearners = allLearnersData.filter((l: any) => l.class_id === cls.id)
+        const clsLearners: any[] = rosterByClass.get(cls.id) || []
         const clsMarks = clsSessionId ? allMarksData.filter((m: any) => m.session_id === clsSessionId) : []
 
         // Add subjects to map

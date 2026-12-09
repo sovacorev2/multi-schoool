@@ -38,6 +38,7 @@ import { ClipboardList, Plus, Save, AlertCircle, Lock, Unlock, Clock, Check, Loa
 import type { ExamType, Subject, Learner, Mark } from "@/lib/types";
 import { getStoredTeacherId } from "@/lib/teacher-permissions";
 import { saveMarks, logMarksSubmitted, createExamSession, lockExpiredSessions } from "@/app/actions/marks";
+import { fetchClassRoster, activeOnly, rosterForSession, type RosterRow } from "@/lib/session-learners";
 
 
 
@@ -117,6 +118,10 @@ export default function MarksPage() {
   const [sessions, setSessions] = useState<SessionWithExamType[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [learners, setLearners] = useState<Learner[]>([]);
+  // Everyone listed under the class (incl. completed); `learners` is the list for the selected exam.
+  const [classRoster, setClassRoster] = useState<RosterRow[]>([]);
+  const sessionsRef = useRef<SessionWithExamType[]>([]);
+  sessionsRef.current = sessions;
   const [learnerSearch, setLearnerSearch] = useState("");
   const [marks, setMarks] = useState<Record<string, Record<string, number | null>>>({});
   const [isLoading, setIsLoading] = useState(true);
@@ -170,7 +175,7 @@ export default function MarksPage() {
       cachedFetch(`exam_types:${currentSchool.id}`, () => supabase.from("exam_types").select("id, name, display_order").eq("school_id", currentSchool.id).order("display_order", { ascending: true }).then(r => r.data ?? []), TTL.STATIC),
       sessionsQuery,
       cachedFetch(`subjects:${currentClass.id}`, () => supabase.from("subjects").select("id, name, class_id").eq("class_id", currentClass.id).order("name").then(r => r.data ?? []), TTL.STATIC),
-      cachedFetch(`learners:v2:${currentClass.id}`, () => supabase.from("learners").select("id, name, class_id, parent_phone").eq("class_id", currentClass.id).order("name").then(r => r.data ?? []), TTL.STATIC),
+      fetchClassRoster(supabase, currentClass.id),
       supabase.from("schools").select("feature_pin_management").eq("id", currentSchool.id).single()
     ]);
     const examTypesRes = { data: examTypesData }
@@ -247,7 +252,8 @@ export default function MarksPage() {
     setExamTypes(visibleExamTypes);
     setSessions(fetchedSessions);
     setSubjects(subjectsRes.data || []);
-    setLearners(learnersRes.data || []);
+    setClassRoster((learnersRes.data || []) as RosterRow[]);
+    setLearners(activeOnly((learnersRes.data || []) as RosterRow[]) as any);
     setIsLoading(false);
 
     // Detect if this is Kimwangarc and lower grades (PP1, PP2, 1-6)
@@ -319,13 +325,17 @@ export default function MarksPage() {
       });
 
       setMarks(marksMap);
+      // The learners who belong to this exam: after a promotion, an old
+      // exam still lists the learners who sat it, not the new intake.
+      const examSession = sessionsRef.current.find((s) => s.id === selectedSessionId);
+      setLearners((await rosterForSession(supabase, classRoster, (marksRes || []) as { learner_id: string }[], examSession?.year)) as any);
       setHasChanges(false);
       pendingMarksRef.current.clear();
       setSaveStatus("idle");
     }
 
     fetchMarks();
-  }, [selectedSessionId, currentClass, currentSchool]);
+  }, [selectedSessionId, currentClass, currentSchool, classRoster]);
 
   useEffect(() => {
     async function fetchOverrides() {
