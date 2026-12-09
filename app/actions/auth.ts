@@ -20,6 +20,14 @@ async function setAuthCookie(name: string, payload: AuthPayload): Promise<boolea
   const value = createSignedValue(payload)
   if (!value) return false
   const cookieStore = await cookies()
+  // One login per browser. A teacher who logs in on a computer where the
+  // school admin was logged in must not keep the admin's rights (the server
+  // checks the admin login first), and the other way round.
+  if (name === CLASS_COOKIE || name === PIN_TEACHER_COOKIE) cookieStore.delete(ADMIN_COOKIE)
+  if (name === ADMIN_COOKIE) {
+    cookieStore.delete(CLASS_COOKIE)
+    cookieStore.delete(PIN_TEACHER_COOKIE)
+  }
   cookieStore.set(name, value, COOKIE_OPTIONS)
   return true
 }
@@ -27,6 +35,14 @@ async function setAuthCookie(name: string, payload: AuthPayload): Promise<boolea
 async function readAuthCookie(name: string): Promise<AuthPayload | null> {
   const cookieStore = await cookies()
   return readSignedValue(cookieStore.get(name)?.value)
+}
+
+/** The admin login, unless a teacher has logged in on this browser since:
+ * then the teacher's (lower) rights apply until the admin logs in again. */
+async function readAdminCookie(): Promise<AuthPayload | null> {
+  const cookieStore = await cookies()
+  if (readSignedValue(cookieStore.get(CLASS_COOKIE)?.value) || readSignedValue(cookieStore.get(PIN_TEACHER_COOKIE)?.value)) return null
+  return readSignedValue(cookieStore.get(ADMIN_COOKIE)?.value)
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -535,7 +551,7 @@ export async function checkTeacherAuth(classId: string): Promise<boolean> {
  * schoolId is given, the login must also be for THAT school: an admin of one
  * school must not be able to act on another school's data. */
 export async function checkAdminAuth(schoolId?: string): Promise<boolean> {
-  const auth = await readAuthCookie(ADMIN_COOKIE)
+  const auth = await readAdminCookie()
   if (auth?.role !== "admin") return false
   if (schoolId !== undefined) return !!auth.schoolId && auth.schoolId === schoolId
   return true
@@ -552,7 +568,7 @@ export interface ServerIdentity {
 
 export async function getServerIdentity(): Promise<ServerIdentity> {
   const [admin, cls, pin] = await Promise.all([
-    readAuthCookie(ADMIN_COOKIE),
+    readAdminCookie(),
     readAuthCookie(CLASS_COOKIE),
     readAuthCookie(PIN_TEACHER_COOKIE),
   ])
@@ -567,6 +583,9 @@ export async function logoutTeacher(): Promise<void> {
   const cookieStore = await cookies()
   cookieStore.delete(CLASS_COOKIE)
   cookieStore.delete(PIN_TEACHER_COOKIE)
+  // Logging out of a class page logs this browser out completely, so a
+  // shared staffroom computer never keeps an admin login behind.
+  cookieStore.delete(ADMIN_COOKIE)
 }
 
 export async function logoutAdmin(): Promise<void> {
@@ -580,7 +599,7 @@ export async function changeAdminPassword(currentPassword: string, newPassword: 
   // The school comes from the caller's own admin login. The old fallback
   // (".limit(1)") changed an ARBITRARY school's password when no schoolId
   // was passed.
-  const auth = await readAuthCookie(ADMIN_COOKIE)
+  const auth = await readAdminCookie()
   const ownSchool = auth?.role === "admin" ? auth.schoolId : null
   const targetSchool = schoolId ?? ownSchool
   if (!targetSchool || targetSchool !== ownSchool) {
@@ -774,7 +793,7 @@ export async function resetClassPassword(classId: string): Promise<{ success: bo
 export async function getClassesForPasswordManagement(): Promise<{ id: string; name: string; hasPassword: boolean }[]> {
   // Was unauthenticated and returned every school's classes. Now: the
   // logged-in admin's own school only.
-  const auth = await readAuthCookie(ADMIN_COOKIE)
+  const auth = await readAdminCookie()
   const schoolId = auth?.role === "admin" ? auth.schoolId : null
   if (!schoolId) return []
 

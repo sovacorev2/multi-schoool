@@ -35,7 +35,9 @@ export async function getIdentity(): Promise<Identity> {
   const pin = readSignedValue(store.get('teacher_pin_auth')?.value)
   const sup = readSignedValue(store.get('super_admin_auth')?.value)
   return {
-    adminSchoolId: admin?.role === 'admin' ? admin.schoolId : null,
+    // A teacher login on this browser outranks an older admin login (least
+    // privilege); logging in again as admin clears the teacher login.
+    adminSchoolId: admin?.role === 'admin' && !cls && !pin ? admin.schoolId : null,
     superAdmin: sup?.role === 'super_admin',
     classLogin: cls?.role === 'class' ? { classId: cls.classId, schoolId: cls.schoolId, teacherId: cls.teacherId ?? null } : null,
     pinTeacher: pin?.role === 'teacher' ? { teacherId: pin.teacherId, schoolId: pin.schoolId, name: pin.name } : null,
