@@ -24,6 +24,10 @@ interface Props {
   /** validation messages, keyed "learnerId|areaCode" */
   errors: Record<string, string>
   readOnly: boolean
+  /** learning areas this login may edit; other columns are read-only */
+  editableAreas: string[]
+  /** may set assessment numbers */
+  canEditNumbers: boolean
   onCellsChange: (edits: CellEdit[]) => void
   onCellBlur: (learnerId: string, areaCode: string) => void
   onAssessmentNumberChange: (learnerId: string, value: string) => void
@@ -35,6 +39,8 @@ export function ResultsEntryGrid({
   drafts,
   errors,
   readOnly,
+  editableAreas,
+  canEditNumbers,
   onCellsChange,
   onCellBlur,
   onAssessmentNumberChange,
@@ -42,6 +48,7 @@ export function ResultsEntryGrid({
   const def = NATIONAL_EXAMS[exam]
   const areas = def.learningAreas
   const editableRows = learners.filter((l) => l.editable)
+  const editable = new Set(editableAreas)
 
   const focusCell = (row: number, col: number) => {
     const el = document.querySelector<HTMLInputElement>(`input[data-ne-row="${row}"][data-ne-col="${col}"]`)
@@ -63,12 +70,12 @@ export function ResultsEntryGrid({
         if (!learner) return
         line.split('\t').forEach((value, c) => {
           const area = areas[colIndex + c]
-          if (area) edits.push({ learnerId: learner.id, areaCode: area.code, raw: value })
+          if (area && editable.has(area.code)) edits.push({ learnerId: learner.id, areaCode: area.code, raw: value })
         })
       })
       onCellsChange(edits)
     },
-    [areas, editableRows, onCellsChange]
+    [areas, editableRows, editable, onCellsChange]
   )
 
   if (learners.length === 0) {
@@ -84,7 +91,7 @@ export function ResultsEntryGrid({
             <th className="sticky left-8 z-10 min-w-[180px] bg-muted px-2 py-2 text-left font-semibold">Learner</th>
             <th className="px-2 py-2 text-left font-semibold">Assessment No.</th>
             {areas.map((a) => (
-              <th key={a.code} className="px-1 py-2 text-center font-semibold" title={a.name}>
+              <th key={a.code} className={`px-1 py-2 text-center font-semibold ${editable.has(a.code) ? '' : 'opacity-60'}`} title={editable.has(a.code) ? a.name : `${a.name} (entered by its subject teacher, the class teacher or the admin)`}>
                 <div className="leading-tight">{a.code}</div>
                 <div className="text-[10px] font-normal text-muted-foreground">{a.name}</div>
               </th>
@@ -114,7 +121,7 @@ export function ResultsEntryGrid({
                     type="text"
                     inputMode="numeric"
                     maxLength={40}
-                    disabled={disabled}
+                    disabled={disabled || !canEditNumbers}
                     defaultValue={learner.assessmentNumber ?? ''}
                     onBlur={(e) => {
                       if ((e.target.value.trim() || null) !== (learner.assessmentNumber ?? null)) {
@@ -137,7 +144,7 @@ export function ResultsEntryGrid({
                         inputMode="numeric"
                         autoComplete="off"
                         maxLength={3}
-                        disabled={disabled}
+                        disabled={disabled || !editable.has(area.code)}
                         value={value}
                         data-ne-row={rowIndex}
                         data-ne-col={colIndex}

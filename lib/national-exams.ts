@@ -240,3 +240,51 @@ export function examForClassName(className: string): NationalExamCode | null {
   if (grade === null) return null
   return NATIONAL_EXAM_CODES.find((code) => NATIONAL_EXAMS[code].grade === grade) ?? null
 }
+
+/**
+ * Which learning areas a school subject counts for, so a subject teacher can
+ * enter their own area only. School subject names vary a lot ("PRE-TECHNICAL
+ * STUDIES", "P/TECH", "Pretec.Studies", "SST/RE", "CASSRE"...), so this
+ * matches keywords. A name that matches nothing gives no learning area (the
+ * class teacher or admin enters it). One subject can count for several
+ * areas (e.g. "SST/RE" = Social Studies and Religious Education).
+ */
+export function learningAreasForSubject(exam: NationalExamCode, subjectName: string): string[] {
+  const upper = (subjectName || '').toUpperCase()
+  const compact = upper.replace(/[^A-Z]/g, '')
+  const tokens = upper.split(/[^A-Z]+/).filter(Boolean)
+  if (!compact) return []
+
+  const english = compact.includes('ENGLISH') || compact === 'ENG'
+  const kiswahili = compact.includes('KISWAHILI') || tokens.includes('KSL') || compact === 'KIS' || compact === 'KISW'
+  const maths = compact.includes('MATH')
+  const preTech = compact.includes('PRETEC') || compact.includes('PTECH') || compact === 'PTS'
+  const science = compact.includes('SCIENCE') && !compact.includes('SOCIAL') && !compact.includes('COMPUTER')
+  const agriculture = compact.startsWith('AGR') || compact.includes('AGRICULTURE')
+  const creative = compact.includes('CREATIVE') || compact.startsWith('CAS') || compact === 'CA'
+  const social = compact.includes('SOCIAL') || tokens.includes('SST') || compact.startsWith('SSRE') || compact.includes('CASSRE') || compact === 'SS'
+  const religion =
+    compact.includes('RELIG') ||
+    tokens.some((t) => t === 'CRE' || t === 'IRE' || t === 'HRE' || t === 'RE') ||
+    compact === 'CRE' || compact === 'IRE' || compact === 'HRE' ||
+    compact.endsWith('SSRE')
+
+  const areas: string[] = []
+  if (english) areas.push('ENG')
+  if (kiswahili) areas.push('KIS')
+  if (maths) areas.push('MAT')
+  if (exam === 'KJSEA') {
+    if (science) areas.push('ISC')
+    if (social) areas.push('SST')
+    if (religion) areas.push('REL')
+    if (preTech) areas.push('PTS')
+    if (agriculture) areas.push('AGN')
+    if (creative) areas.push('CAS')
+  } else {
+    // KPSEA papers: Integrated Science covers science and agriculture;
+    // Creative Arts & Social Studies covers creative arts, social studies and RE.
+    if (science || agriculture) areas.push('ISC')
+    if (creative || social || religion) areas.push('CSS')
+  }
+  return areas
+}

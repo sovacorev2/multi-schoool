@@ -8,12 +8,13 @@
 import { createClient } from '@/lib/supabase/server'
 import { getServerIdentity } from '@/app/actions/auth'
 import { getClassAccess } from '@/lib/server/access'
-import { mayEnterNationalExam } from '@/lib/national-exam-access'
+import { nationalExamScope } from '@/lib/national-exam-access'
 import {
   NATIONAL_EXAMS,
   examForClassName,
   isNationalExamCode,
   isValidLearningArea,
+  learningAreasForSubject,
   type NationalExamCode,
 } from '@/lib/national-exams'
 
@@ -42,6 +43,10 @@ export interface NationalExamSheet {
   exam: NationalExamCode
   year: number
   canEdit: boolean
+  /** learning areas this login may edit (all of them for the class teacher / admin) */
+  editableAreas: string[]
+  /** may set assessment numbers */
+  canEditNumbers: boolean
   lastUpdatedBy: string | null
   lastUpdatedAt: string | null
   learners: SheetLearner[]
@@ -71,28 +76,28 @@ interface Access {
   allowed: boolean
   enteredBy: string
   reason?: string
+  /** learning-area codes this login may edit */
+  areas: string[]
+  /** may set assessment numbers (class teacher / admin) */
+  canEditNumbers: boolean
 }
 
-/**
- * Who may see/enter national results for a class:
- *  - that school's admin
- *  - a teacher logged into that class with the class password
- *  - a PIN teacher who is the CLASS teacher (assignment with no subject)
- * Subject teachers are deliberately excluded: a KNEC result slip is one
- * document per learner, entered by the class teacher or exams office.
- */
-async function checkAccess(schoolId: string, classId: string): Promise<Access> {
-  // The same login rules as marks entry, including the school's PIN setting
-  // (see lib/national-exam-access.ts).
-  const access = await getClassAccess(classId)
-  if (!access || access.schoolId !== schoolId) {
-    return { allowed: false, enteredBy: '', reason: 'Your login has expired. Please log in again.' }
-  }
-  if (access.role === 'admin') return { allowed: true, enteredBy: 'School admin' }
+const DENIED = (reason: string): Access => ({ allowed: false, enteredBy: '', reason, areas: [], canEditNumbers: false })
 
+/**
+ * Who may see/enter national results for a class (lib/national-exam-access.ts):
+ *  - the school admin and the class teacher: every learning area
+ *  - a subject teacher: only the learning areas of their own subjects
+ * Uses the same login rules as marks entry, including the school's PIN setting.
+ */
+async function checkAccess(schoolId: string, classId: string, exam: NationalExamCode): Promise<Access> {
+  const access = await getClassAccess(classId)
+  if (!access || access.schoolId !== schoolId) return DENIED('Your login has expired. Please log in again.')
+  const allAreas = NATIONAL_EXAMS[exam].learningAreas.map((a) => a.code)
+
+  const supabase = await createClient()
   let isClassTeacher = false
-  if (access.teacherId) {
-    const supabase = await createClient()
+  if (access.role !== 'admin' && access.teacherId) {
     const { data } = await supabase
       .from('teacher_assignments')
       .select('id')
@@ -104,16 +109,30 @@ async function checkAccess(schoolId: string, classId: string): Promise<Access> {
       .limit(1)
     isClassTeacher = !!data && data.length > 0
   }
-  if (!mayEnterNationalExam({ role: access.role, pinManaged: access.pinManaged, isClassTeacher })) {
-    return {
-      allowed: false,
-      enteredBy: '',
-      reason: access.pinManaged && access.role === 'class'
-        ? 'Log in with your own teacher PIN. Only the class teacher or the school admin can enter national exam results for this class.'
-        : 'Only the class teacher or the school admin can enter national exam results for this class.',
-    }
+
+  if (nationalExamScope({ role: access.role, pinManaged: access.pinManaged, isClassTeacher }) === 'all') {
+    return { allowed: true, enteredBy: access.role === 'admin' ? 'School admin' : access.actor, areas: allAreas, canEditNumbers: true }
   }
-  return { allowed: true, enteredBy: access.actor }
+
+  // Subject teacher: the learning areas of the subjects assigned to them here.
+  const subjectIds = [...access.subjectIds]
+  const { data: subjects } = subjectIds.length
+    ? await supabase.from('subjects').select('id, name').eq('class_id', classId).in('id', subjectIds)
+    : { data: [] as { id: string; name: string }[] }
+  const own = new Set<string>()
+  for (const s of subjects || []) for (const code of learningAreasForSubject(exam, s.name as string)) own.add(code)
+  const areas = allAreas.filter((c) => own.has(c))
+  if (areas.length === 0) {
+    const names = (subjects || []).map((s) => s.name as string).join(', ')
+    return DENIED(
+      access.role === 'class' && !access.teacherId
+        ? 'Log in with your own teacher PIN to enter results for your subjects.'
+        : names
+          ? `Your subjects in this class (${names}) do not match a ${exam} learning area. The class teacher or the school admin can enter these results.`
+          : `You have no subjects assigned in this class. The class teacher or the school admin can enter ${exam} results.`
+    )
+  }
+  return { allowed: true, enteredBy: access.actor, areas, canEditNumbers: false }
 }
 
 async function loadClass(schoolId: string, classId: string) {
@@ -251,7 +270,7 @@ export async function getNationalExamSheet(input: {
     return { ok: false, error: 'Invalid request' }
   }
 
-  const access = await checkAccess(schoolId, classId)
+  const access = await checkAccess(schoolId, classId, exam)
   if (!access.allowed) return { ok: false, error: access.reason || 'Not authorized' }
 
   const cls = await loadClass(schoolId, classId)
@@ -326,6 +345,8 @@ export async function getNationalExamSheet(input: {
     exam,
     year,
     canEdit: cls.schoolActive,
+    editableAreas: access.areas,
+    canEditNumbers: access.canEditNumbers,
     lastUpdatedBy: latest?.entered_by ?? null,
     lastUpdatedAt: latest?.updated_at ?? null,
     learners: rows,
@@ -375,8 +396,19 @@ export async function saveNationalExamEntries(input: {
     }
   }
 
-  const access = await checkAccess(schoolId, classId)
+  const access = await checkAccess(schoolId, classId, exam)
   if (!access.allowed) return { ok: false, error: access.reason || 'Not authorized' }
+  // A subject teacher may only change their own learning areas.
+  const allowedAreas = new Set(access.areas)
+  for (const r of results.values()) {
+    if (!allowedAreas.has(r.subject_code)) {
+      const names = NATIONAL_EXAMS[exam].learningAreas.filter((a) => allowedAreas.has(a.code)).map((a) => a.name).join(', ')
+      return { ok: false, error: `You can only enter results for: ${names}` }
+    }
+  }
+  if (numbers.size > 0 && !access.canEditNumbers) {
+    return { ok: false, error: 'Only the class teacher or the school admin can change assessment numbers.' }
+  }
 
   const cls = await loadClass(schoolId, classId)
   if (!cls) return { ok: false, error: 'Class not found' }

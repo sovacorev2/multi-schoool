@@ -1,13 +1,14 @@
-// Who may enter KJSEA/KPSEA results for a class. Pure, so it can be tested.
+// Who may enter which KJSEA/KPSEA results for a class. Pure, so it can be tested.
 //
-// Same limits as marks entry (lib/server/access.ts getClassAccess):
-//  * school admin: yes
-//  * PIN teacher: only the CLASS teacher of that class (not subject teachers)
-//  * class-password login: in a school that uses teacher PINs
-//    (feature_pin_management), only when that login belongs to the class
-//    teacher; the shared class password alone is not enough. In a school
-//    without PINs the class password is the only teacher login, so it counts
-//    as the class teacher (same as marks entry there).
+// Same login rules as marks entry (lib/server/access.ts getClassAccess):
+//  * school admin and the CLASS teacher: every learning area, and the
+//    assessment numbers
+//  * a subject teacher (own PIN, or a class login that belongs to them in a
+//    PIN school): only the learning areas of the subjects they are assigned
+//    in that class (lib/national-exams.ts learningAreasForSubject)
+//  * class-password login in a school WITHOUT teacher PINs: the class
+//    password is the only teacher login there, so it counts as the class
+//    teacher (same as marks entry in those schools)
 
 export interface NationalExamAccessInput {
   role: 'admin' | 'class' | 'teacher'
@@ -15,8 +16,9 @@ export interface NationalExamAccessInput {
   isClassTeacher: boolean
 }
 
-export function mayEnterNationalExam({ role, pinManaged, isClassTeacher }: NationalExamAccessInput): boolean {
-  if (role === 'admin') return true
-  if (role === 'teacher') return isClassTeacher
-  return pinManaged ? isClassTeacher : true
+/** 'all' = every learning area + assessment numbers; 'own' = own subjects' areas only. */
+export function nationalExamScope({ role, pinManaged, isClassTeacher }: NationalExamAccessInput): 'all' | 'own' {
+  if (role === 'admin' || isClassTeacher) return 'all'
+  if (role === 'class' && !pinManaged) return 'all'
+  return 'own'
 }

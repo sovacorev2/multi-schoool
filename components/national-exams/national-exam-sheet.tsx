@@ -263,6 +263,17 @@ export function NationalExamSheetView({ schoolId, classId, exam, loginHref }: Pr
             </Alert>
           )}
 
+          {sheet.canEdit && sheet.editableAreas.length < def.learningAreas.length && (
+            <Alert>
+              <AlertCircle className="h-4 w-4" />
+              <AlertDescription>
+                You can enter:{' '}
+                <strong>{def.learningAreas.filter((a) => sheet.editableAreas.includes(a.code)).map((a) => a.name).join(', ')}</strong>.
+                Other learning areas and assessment numbers are entered by their subject teachers, the class teacher or the school admin.
+              </AlertDescription>
+            </Alert>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex rounded-lg border border-border p-0.5">
               {(['entry', 'results'] as const).map((t) => (
@@ -310,6 +321,8 @@ export function NationalExamSheetView({ schoolId, classId, exam, loginHref }: Pr
               drafts={drafts}
               errors={errors}
               readOnly={!sheet.canEdit}
+              editableAreas={sheet.editableAreas}
+              canEditNumbers={sheet.canEditNumbers}
               onCellsChange={handleCellsChange}
               onCellBlur={handleCellBlur}
               onAssessmentNumberChange={handleAssessmentNumber}
