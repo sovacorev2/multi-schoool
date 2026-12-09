@@ -7,7 +7,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useSchool, type School } from '@/lib/school-context'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { School as SchoolIcon, ChevronRight, Plus } from 'lucide-react'
+import { School as SchoolIcon, ChevronRight } from 'lucide-react'
 import Image from 'next/image'
 
 export default function SchoolSelectionPage() {
@@ -131,18 +131,7 @@ export default function SchoolSelectionPage() {
           </div>
         )}
 
-        {/* Add New School Button (the page itself requires the super admin login) */}
-        <div className="mt-8 text-center">
-          <Button
-            variant="outline"
-            size="lg"
-            onClick={() => router.push('/setup-school')}
-            className="border-dashed border-2 hover:border-blue-400 hover:bg-blue-50"
-          >
-            <Plus className="w-5 h-5 mr-2" />
-            Add New School
-          </Button>
-        </div>
+        {/* New schools are added by ShuleTech from the super admin dashboard. */}
 
         <p className="text-center text-sm text-gray-500 mt-6">
           Multi-School Exam Management System

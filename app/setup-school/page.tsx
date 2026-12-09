@@ -386,8 +386,8 @@ export default function SetupSchoolPage() {
       <div className="min-h-screen flex items-center justify-center p-4">
         <div className="max-w-md text-center space-y-4">
           <h1 className="text-xl font-semibold">School registration is handled by ShuleTech</h1>
-          <p className="text-sm text-muted-foreground">To add a new school, contact ShuleTech support. ShuleTech staff: log in to the super admin portal first.</p>
-          <Button onClick={() => router.push('/super-admin')}>Super admin login</Button>
+          <p className="text-sm text-muted-foreground">To add a new school, contact ShuleTech support.</p>
+          <Button variant="outline" onClick={() => router.push('/select-school')}>Back</Button>
         </div>
       </div>
     )
