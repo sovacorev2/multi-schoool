@@ -288,3 +288,166 @@ export function learningAreasForSubject(exam: NationalExamCode, subjectName: str
   }
   return areas
 }
+
+// ---------------------------------------------------------------------------
+// Combined marklist (every stream of the grade) and parent WhatsApp message
+// ---------------------------------------------------------------------------
+
+export interface StreamLearner {
+  id: string
+  name: string
+  assessmentNumber: string | null
+  points: Record<string, number>
+}
+
+export interface CombinedRow extends LearnerSummary {
+  id: string
+  name: string
+  assessmentNumber: string | null
+  points: Record<string, number>
+  classId: string
+  className: string
+  /** across every stream */
+  position: number | null
+  /** within the learner's own stream */
+  streamPosition: number | null
+}
+
+export interface StreamStats {
+  classId: string
+  className: string
+  candidates: number
+  meanPoints: number | null
+  meanLevel: PerformanceLevel | null
+  areaMeans: Record<string, number | null>
+}
+
+export interface CombinedResults {
+  rows: CombinedRow[]
+  streams: StreamStats[]
+  candidates: number
+  meanPoints: number | null
+  meanLevel: PerformanceLevel | null
+  levelCounts: Record<string, number>
+  areas: AreaAnalysis[]
+}
+
+const mean2 = (values: number[]) => (values.length ? Math.round((values.reduce((s, v) => s + v, 0) / values.length) * 100) / 100 : null)
+
+/**
+ * Ranks every stream of a grade together. Only learners with at least one
+ * result are listed. A learner who appears under two streams (results
+ * recorded under one, moved to the other) is counted once, under the stream
+ * that holds their results.
+ */
+export function combineStreams(
+  exam: NationalExamCode,
+  streams: { classId: string; className: string; learners: StreamLearner[] }[]
+): CombinedResults {
+  const def = NATIONAL_EXAMS[exam]
+  const byId = new Map<string, CombinedRow>()
+  for (const s of streams) {
+    for (const l of s.learners) {
+      const summary = summarizeLearner(exam, l.points)
+      if (summary.areasEntered === 0) continue
+      const existing = byId.get(l.id)
+      if (existing && existing.areasEntered >= summary.areasEntered) continue
+      byId.set(l.id, {
+        ...summary,
+        id: l.id,
+        name: l.name,
+        assessmentNumber: l.assessmentNumber,
+        points: l.points,
+        classId: s.classId,
+        className: s.className,
+        position: null,
+        streamPosition: null,
+      })
+    }
+  }
+  const all = [...byId.values()]
+  const overall = rankByTotal(all)
+  for (const r of all) r.position = overall.get(r.id) ?? null
+  for (const s of streams) {
+    const mine = all.filter((r) => r.classId === s.classId)
+    const pos = rankByTotal(mine)
+    for (const r of mine) r.streamPosition = pos.get(r.id) ?? null
+  }
+  all.sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.name.localeCompare(b.name))
+
+  const levelCounts: Record<string, number> = Object.fromEntries(def.levels.map((l) => [l.level, 0]))
+  for (const r of all) if (r.overallLevel) levelCounts[r.overallLevel.level] += 1
+  const overallMean = mean2(all.map((r) => r.meanPoints).filter((m): m is number => m !== null))
+
+  return {
+    rows: all,
+    streams: streams.map((s) => {
+      const mine = all.filter((r) => r.classId === s.classId)
+      const m = mean2(mine.map((r) => r.meanPoints).filter((x): x is number => x !== null))
+      const areaMeans: Record<string, number | null> = {}
+      for (const a of analyzeAreas(exam, mine.map((r) => r.points))) areaMeans[a.code] = a.meanPoints
+      return { classId: s.classId, className: s.className, candidates: mine.length, meanPoints: m, meanLevel: m === null ? null : levelForPoints(exam, Math.round(m)), areaMeans }
+    }),
+    candidates: all.length,
+    meanPoints: overallMean,
+    meanLevel: overallMean === null ? null : levelForPoints(exam, Math.round(overallMean)),
+    levelCounts,
+    areas: analyzeAreas(exam, all.map((r) => r.points)),
+  }
+}
+
+/** Kenyan mobile for a wa.me link: 07xx / 7xx / +2547xx / 2547xx -> 2547xxxxxxxx. Null if not a Kenyan mobile. */
+export function whatsappNumber(raw: string | null | undefined): string | null {
+  let n = String(raw ?? '').replace(/\D/g, '')
+  if (n.startsWith('254')) n = n.slice(3)
+  else if (n.startsWith('0')) n = n.slice(1)
+  return /^[17]\d{8}$/.test(n) ? `254${n}` : null
+}
+
+/**
+ * The parent message for one learner's KJSEA/KPSEA results. Deliberately no
+ * positions (national results are not ranked for parents). Learning areas
+ * without a result are left out, and the message says how many are in.
+ */
+export function nationalExamWhatsAppMessage(input: {
+  exam: NationalExamCode
+  year: number
+  schoolName: string
+  className: string
+  learnerName: string
+  assessmentNumber: string | null
+  points: Record<string, number | null | undefined>
+}): string {
+  const { exam, year, schoolName, className, learnerName, assessmentNumber, points } = input
+  const def = NATIONAL_EXAMS[exam]
+  const s = summarizeLearner(exam, points)
+  const lines = def.learningAreas
+    .map((a) => {
+      const level = levelForPoints(exam, points[a.code] ?? null)
+      return level ? `• ${a.name}: *${level.level}* (${level.points} ${level.points === 1 ? 'pt' : 'pts'})` : null
+    })
+    .filter(Boolean)
+    .join('\n')
+  return (
+    `*${(schoolName || 'SCHOOL').toUpperCase()}*\n` +
+    `-------------------\n` +
+    `*${def.code} ${year} RESULTS*\n\n` +
+    `Dear Parent/Guardian,\n\n` +
+    `Here are the ${def.name} (${def.code}) ${year} results for:\n\n` +
+    `*Learner:* ${learnerName}\n` +
+    `*Class:* ${className}\n` +
+    (assessmentNumber ? `*Assessment No:* ${assessmentNumber}\n` : '') +
+    `\n*LEARNING AREAS*\n` +
+    `-------------------\n` +
+    `${lines}\n\n` +
+    `*SUMMARY*\n` +
+    `-------------------\n` +
+    `• Total: *${s.totalPoints} of ${s.maxTotal}* points\n` +
+    `• Mean: *${s.meanPoints ?? '-'}* points\n` +
+    `• Overall level: *${s.overallLevel ? `${s.overallLevel.level} (${s.overallLevel.label})` : '-'}*\n` +
+    (s.complete ? '' : `• Results received: ${s.areasEntered} of ${def.learningAreas.length} learning areas\n`) +
+    `\nThank you for your continued support in your child's education.\n\n` +
+    `_${schoolName || 'School'}_\n` +
+    `_Powered by Shuletech_`
+  )
+}

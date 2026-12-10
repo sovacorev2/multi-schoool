@@ -11,6 +11,7 @@ import {
   type NationalExamCode,
 } from '@/lib/national-exams'
 import { LevelBadge } from './level-badge'
+import { WhatsAppBulkSender, WhatsAppResultButton } from './whatsapp-send'
 
 interface Props {
   exam: NationalExamCode
@@ -18,10 +19,12 @@ interface Props {
   schoolName: string
   className: string
   learners: SheetLearner[]
+  /** show WhatsApp buttons (class teacher / admin, school has WhatsApp results on) */
+  whatsapp?: boolean
 }
 
 /** Ranked results sheet plus per-learning-area analysis. Printable. */
-export function ResultsAnalysis({ exam, year, schoolName, className, learners }: Props) {
+export function ResultsAnalysis({ exam, year, schoolName, className, learners, whatsapp = false }: Props) {
   const def = NATIONAL_EXAMS[exam]
 
   const { ranked, areaStats, overallCounts, classMean, withResults } = useMemo(() => {
@@ -59,6 +62,11 @@ export function ResultsAnalysis({ exam, year, schoolName, className, learners }:
           {withResults} candidate(s) with results. Class mean:{' '}
           {classMean !== null ? `${classMean} points (${levelForPoints(exam, Math.round(classMean))?.level ?? '-'})` : '-'}
         </p>
+        {whatsapp && (
+          <div className="mt-3 flex justify-center print:hidden">
+            <WhatsAppBulkSender exam={exam} year={year} schoolName={schoolName} className={className} learners={ranked.map((r) => r.learner)} />
+          </div>
+        )}
       </div>
 
       <section>
@@ -76,6 +84,7 @@ export function ResultsAnalysis({ exam, year, schoolName, className, learners }:
                 <th className="px-2 py-2 text-center">Total</th>
                 <th className="px-2 py-2 text-center">Mean</th>
                 <th className="px-2 py-2 text-center">Level</th>
+                {whatsapp && <th className="px-2 py-2 text-center print:hidden">Parent</th>}
               </tr>
             </thead>
             <tbody>
@@ -95,6 +104,11 @@ export function ResultsAnalysis({ exam, year, schoolName, className, learners }:
                   <td className="px-2 py-1 text-center font-semibold">{r.totalPoints}/{r.maxTotal}</td>
                   <td className="px-2 py-1 text-center">{r.meanPoints ?? '-'}</td>
                   <td className="px-2 py-1 text-center"><LevelBadge level={r.overallLevel} /></td>
+                  {whatsapp && (
+                    <td className="px-2 py-1 text-center print:hidden">
+                      <WhatsAppResultButton exam={exam} year={year} schoolName={schoolName} className={className} learner={r.learner} />
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

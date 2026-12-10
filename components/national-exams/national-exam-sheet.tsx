@@ -13,6 +13,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { AlertCircle, Check, Loader2, Printer, UploadCloud } from 'lucide-react'
 import { ResultsEntryGrid, type CellEdit } from './results-entry-grid'
 import { ResultsAnalysis } from './results-analysis'
+import { CombinedResults } from './combined-results'
 
 const AUTOSAVE_DELAY_MS = 1200
 
@@ -22,14 +23,18 @@ interface Props {
   exam: NationalExamCode
   /** Where to send the user if their login has expired. */
   loginHref?: string
+  /** open on this tab (e.g. the admin portal's "Combined" card) */
+  initialTab?: Tab
 }
+
+type Tab = 'entry' | 'results' | 'combined'
 
 type SaveStatus = 'idle' | 'pending' | 'saving' | 'saved' | 'error'
 
-export function NationalExamSheetView({ schoolId, classId, exam, loginHref }: Props) {
+export function NationalExamSheetView({ schoolId, classId, exam, loginHref, initialTab = 'entry' }: Props) {
   const currentYear = new Date().getFullYear()
   const [year, setYear] = useState(currentYear)
-  const [tab, setTab] = useState<'entry' | 'results'>('entry')
+  const [tab, setTab] = useState<Tab>(initialTab)
   const [sheet, setSheet] = useState<NationalExamSheet | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -276,14 +281,14 @@ export function NationalExamSheetView({ schoolId, classId, exam, loginHref }: Pr
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex rounded-lg border border-border p-0.5">
-              {(['entry', 'results'] as const).map((t) => (
+              {(['entry', 'results', ...(sheet.canEditNumbers && sheet.streamCount > 1 ? (['combined'] as const) : [])] as Tab[]).map((t) => (
                 <button
                   key={t}
                   type="button"
                   onClick={() => setTab(t)}
                   className={`rounded-md px-3 py-1.5 text-sm font-medium ${tab === t ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'}`}
                 >
-                  {t === 'entry' ? 'Enter results' : 'Results & analysis'}
+                  {t === 'entry' ? 'Enter results' : t === 'results' ? 'Results & analysis' : 'Combined (all streams)'}
                 </button>
               ))}
             </div>
@@ -298,7 +303,7 @@ export function NationalExamSheetView({ schoolId, classId, exam, loginHref }: Pr
                   <Button size="sm" variant="outline" onClick={() => void flush()}>Retry</Button>
                 </span>
               )}
-              {tab === 'results' && (
+              {tab !== 'entry' && (
                 <Button size="sm" variant="outline" onClick={() => window.print()}>
                   <Printer className="mr-1 h-4 w-4" /> Print
                 </Button>
@@ -327,6 +332,8 @@ export function NationalExamSheetView({ schoolId, classId, exam, loginHref }: Pr
               onCellBlur={handleCellBlur}
               onAssessmentNumberChange={handleAssessmentNumber}
             />
+          ) : tab === 'combined' && sheet.canEditNumbers && sheet.streamCount > 1 ? (
+            <CombinedResults schoolId={schoolId} classId={classId} exam={exam} year={year} />
           ) : (
             <ResultsAnalysis
               exam={exam}
@@ -334,6 +341,7 @@ export function NationalExamSheetView({ schoolId, classId, exam, loginHref }: Pr
               schoolName={sheet.schoolName}
               className={sheet.className}
               learners={sheet.learners}
+              whatsapp={sheet.whatsappEnabled && sheet.canEditNumbers}
             />
           )}
 

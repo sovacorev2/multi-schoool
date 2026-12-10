@@ -34,6 +34,8 @@ export interface SheetLearner {
   editable: boolean
   assessmentNumber: string | null
   points: Record<string, number>
+  /** parent's phone, only sent to the class teacher / admin (for WhatsApp results) */
+  parentPhone: string | null
 }
 
 export interface NationalExamSheet {
@@ -45,8 +47,12 @@ export interface NationalExamSheet {
   canEdit: boolean
   /** learning areas this login may edit (all of them for the class teacher / admin) */
   editableAreas: string[]
-  /** may set assessment numbers */
+  /** may set assessment numbers (and send results to parents) */
   canEditNumbers: boolean
+  /** the school has WhatsApp results switched on */
+  whatsappEnabled: boolean
+  /** streams of this grade in the school (combined marklist when more than one) */
+  streamCount: number
   lastUpdatedBy: string | null
   lastUpdatedAt: string | null
   learners: SheetLearner[]
@@ -139,16 +145,22 @@ async function loadClass(schoolId: string, classId: string) {
   const supabase = await createClient()
   const { data } = await supabase
     .from('classes')
-    .select('id, name, school_id, schools:school_id ( name, is_active )')
+    .select('id, name, school_id, schools:school_id ( name, is_active, feature_whatsapp_reports )')
     .eq('id', classId)
     .eq('school_id', schoolId)
     .maybeSingle()
   if (!data) return null
-  const school = (Array.isArray(data.schools) ? data.schools[0] : data.schools) as { name: string; is_active: boolean | null } | null
-  return { id: data.id as string, name: data.name as string, schoolName: school?.name ?? '', schoolActive: school?.is_active !== false }
+  const school = (Array.isArray(data.schools) ? data.schools[0] : data.schools) as { name: string; is_active: boolean | null; feature_whatsapp_reports: boolean | null } | null
+  return {
+    id: data.id as string,
+    name: data.name as string,
+    schoolName: school?.name ?? '',
+    schoolActive: school?.is_active !== false,
+    whatsappEnabled: school?.feature_whatsapp_reports === true,
+  }
 }
 
-type LearnerLite = { id: string; name: string; admission_number: string | null; class_id: string }
+type LearnerLite = { id: string; name: string; admission_number: string | null; class_id: string; parent_phone: string | null }
 
 /**
  * The class's learners for an exam year: current learners who were already
@@ -164,7 +176,7 @@ async function examCohort(
   const [current, history] = await Promise.all([
     supabase
       .from('learners')
-      .select('id, name, admission_number, class_id')
+      .select('id, name, admission_number, class_id, parent_phone')
       .eq('class_id', classId)
       .eq('status', 'active')
       .or(`class_since_year.is.null,class_since_year.lte.${year}`)
@@ -182,7 +194,7 @@ async function examCohort(
   const have = new Set(rows.map((l) => l.id))
   const movedIds = [...new Set((history.data || []).map((h) => h.learner_id as string))].filter((id) => !have.has(id))
   for (let i = 0; i < movedIds.length; i += 150) {
-    const { data, error } = await supabase.from('learners').select('id, name, admission_number, class_id').in('id', movedIds.slice(i, i + 150))
+    const { data, error } = await supabase.from('learners').select('id, name, admission_number, class_id, parent_phone').in('id', movedIds.slice(i, i + 150))
     if (error) return { data: null, error }
     rows.push(...((data || []) as LearnerLite[]))
   }
@@ -259,6 +271,91 @@ export async function listNationalExamClasses(
   }
 }
 
+
+type Supa = Awaited<ReturnType<typeof createClient>>
+type CandidateRow = {
+  id: string
+  learner_id: string | null
+  learner_name: string
+  assessment_number: string | null
+  entered_by: string | null
+  updated_at: string
+  national_exam_results: { subject_code: string; points: number }[] | null
+}
+
+/** The results sheet rows of one class (who sat the exam, with their points). */
+async function buildSheetRows(
+  supabase: Supa,
+  schoolId: string,
+  classId: string,
+  exam: NationalExamCode,
+  year: number,
+  withPhones: boolean,
+): Promise<{ rows: SheetLearner[]; latest: CandidateRow | null } | null> {
+  const [{ data: learners, error: lErr }, { data: candidates, error: cErr }] = await Promise.all([
+    examCohort(supabase, classId, year),
+    supabase
+      .from('national_exam_candidates')
+      .select('id, learner_id, learner_name, class_id, assessment_number, entered_by, updated_at, national_exam_results ( subject_code, points )')
+      .eq('school_id', schoolId)
+      .eq('exam', exam)
+      .eq('year', year)
+      .eq('class_id', classId),
+  ])
+  if (lErr || cErr) {
+    console.error('[national-exams] load failed', lErr?.message, cErr?.message)
+    return null
+  }
+
+  const candidateRows = (candidates || []) as CandidateRow[]
+  const byLearner = new Map(candidateRows.filter((c) => c.learner_id).map((c) => [c.learner_id as string, c]))
+  const toPoints = (c?: CandidateRow) =>
+    Object.fromEntries((c?.national_exam_results || []).map((r) => [r.subject_code, r.points])) as Record<string, number>
+
+  const rows: SheetLearner[] = (learners || []).map((l) => {
+    const c = byLearner.get(l.id)
+    return {
+      id: l.id,
+      name: l.name,
+      admissionNumber: l.admission_number ?? null,
+      inClass: l.class_id === classId,
+      editable: true,
+      assessmentNumber: c?.assessment_number ?? null,
+      points: toPoints(c),
+      parentPhone: withPhones ? l.parent_phone ?? null : null,
+    }
+  })
+
+  // Candidates recorded under this class who are no longer in it (promoted,
+  // transferred, or deleted). They stay on the results sheet.
+  const inClass = new Set((learners || []).map((l) => l.id))
+  for (const c of candidateRows) {
+    if (c.learner_id && inClass.has(c.learner_id)) continue
+    rows.push({
+      id: c.learner_id ?? `candidate:${c.id}`,
+      name: c.learner_name,
+      admissionNumber: null,
+      inClass: false,
+      editable: !!c.learner_id,
+      assessmentNumber: c.assessment_number,
+      points: toPoints(c),
+      parentPhone: null,
+    })
+  }
+  rows.sort((a, b) => a.name.localeCompare(b.name))
+
+  const latest = candidateRows.reduce<CandidateRow | null>((acc, c) => (!acc || c.updated_at > acc.updated_at ? c : acc), null)
+  return { rows, latest }
+}
+
+/** Every class of the school that sits this exam (the streams of the grade). */
+async function gradeStreams(supabase: Supa, schoolId: string, exam: NationalExamCode): Promise<{ id: string; name: string }[]> {
+  const { data } = await supabase.from('classes').select('id, name, display_order').eq('school_id', schoolId).order('display_order')
+  return (data || [])
+    .filter((c) => examForClassName(c.name as string) === exam)
+    .map((c) => ({ id: c.id as string, name: c.name as string }))
+}
+
 export async function getNationalExamSheet(input: {
   schoolId: string
   classId: string
@@ -277,66 +374,10 @@ export async function getNationalExamSheet(input: {
   if (!cls) return { ok: false, error: 'Class not found' }
 
   const supabase = await createClient()
-  const [{ data: learners, error: lErr }, { data: candidates, error: cErr }] = await Promise.all([
-    examCohort(supabase, classId, year),
-    supabase
-      .from('national_exam_candidates')
-      .select('id, learner_id, learner_name, class_id, assessment_number, entered_by, updated_at, national_exam_results ( subject_code, points )')
-      .eq('school_id', schoolId)
-      .eq('exam', exam)
-      .eq('year', year)
-      .eq('class_id', classId),
-  ])
-  if (lErr || cErr) {
-    console.error('[national-exams] load failed', lErr?.message, cErr?.message)
-    return { ok: false, error: 'Could not load results. Please try again.' }
-  }
-
-  type CandidateRow = {
-    id: string
-    learner_id: string | null
-    learner_name: string
-    assessment_number: string | null
-    entered_by: string | null
-    updated_at: string
-    national_exam_results: { subject_code: string; points: number }[] | null
-  }
-  const candidateRows = (candidates || []) as CandidateRow[]
-  const byLearner = new Map(candidateRows.filter((c) => c.learner_id).map((c) => [c.learner_id as string, c]))
-  const toPoints = (c?: CandidateRow) =>
-    Object.fromEntries((c?.national_exam_results || []).map((r) => [r.subject_code, r.points])) as Record<string, number>
-
-  const rows: SheetLearner[] = (learners || []).map((l) => {
-    const c = byLearner.get(l.id)
-    return {
-      id: l.id,
-      name: l.name,
-      admissionNumber: l.admission_number ?? null,
-      inClass: l.class_id === classId,
-      editable: true,
-      assessmentNumber: c?.assessment_number ?? null,
-      points: toPoints(c),
-    }
-  })
-
-  // Candidates recorded under this class who are no longer in it (promoted,
-  // transferred, or deleted). They stay on the results sheet.
-  const inClass = new Set((learners || []).map((l) => l.id))
-  for (const c of candidateRows) {
-    if (c.learner_id && inClass.has(c.learner_id)) continue
-    rows.push({
-      id: c.learner_id ?? `candidate:${c.id}`,
-      name: c.learner_name,
-      admissionNumber: null,
-      inClass: false,
-      editable: !!c.learner_id,
-      assessmentNumber: c.assessment_number,
-      points: toPoints(c),
-    })
-  }
-  rows.sort((a, b) => a.name.localeCompare(b.name))
-
-  const latest = candidateRows.reduce<CandidateRow | null>((acc, c) => (!acc || c.updated_at > acc.updated_at ? c : acc), null)
+  const built = await buildSheetRows(supabase, schoolId, classId, exam, year, access.canEditNumbers)
+  if (!built) return { ok: false, error: 'Could not load results. Please try again.' }
+  const { rows, latest } = built
+  const streamCount = (await gradeStreams(supabase, schoolId, exam)).length
 
   return {
     ok: true,
@@ -347,6 +388,8 @@ export async function getNationalExamSheet(input: {
     canEdit: cls.schoolActive,
     editableAreas: access.areas,
     canEditNumbers: access.canEditNumbers,
+    whatsappEnabled: cls.whatsappEnabled,
+    streamCount,
     lastUpdatedBy: latest?.entered_by ?? null,
     lastUpdatedAt: latest?.updated_at ?? null,
     learners: rows,
@@ -445,4 +488,47 @@ export async function saveNationalExamEntries(input: {
   }
 
   return { ok: true, changed }
+}
+
+export interface NationalExamCombined {
+  ok: true
+  schoolName: string
+  exam: NationalExamCode
+  year: number
+  streams: { classId: string; className: string; learners: SheetLearner[] }[]
+}
+
+/**
+ * Every stream of the grade together (combined marklist). For the school
+ * admin and the class teacher of a stream of that grade; read only, and
+ * without parent phone numbers.
+ */
+export async function getNationalExamCombined(input: {
+  schoolId: string
+  classId: string
+  exam: string
+  year: number
+}): Promise<NationalExamCombined | Fail> {
+  const { schoolId, classId, exam, year } = input
+  if (!UUID_RE.test(schoolId) || !UUID_RE.test(classId) || !isNationalExamCode(exam) || !validYear(year)) {
+    return { ok: false, error: 'Invalid request' }
+  }
+  const access = await checkAccess(schoolId, classId, exam)
+  if (!access.allowed) return { ok: false, error: access.reason || 'Not authorized' }
+  if (!access.canEditNumbers) return { ok: false, error: 'The combined results are for the class teacher and the school admin.' }
+
+  const cls = await loadClass(schoolId, classId)
+  if (!cls) return { ok: false, error: 'Class not found' }
+
+  const supabase = await createClient()
+  const streams = await gradeStreams(supabase, schoolId, exam)
+  const built = await Promise.all(streams.map((c) => buildSheetRows(supabase, schoolId, c.id, exam, year, false)))
+  if (built.some((b) => !b)) return { ok: false, error: 'Could not load results. Please try again.' }
+  return {
+    ok: true,
+    schoolName: cls.schoolName,
+    exam,
+    year,
+    streams: streams.map((c, i) => ({ classId: c.id, className: c.name, learners: built[i]!.rows })),
+  }
 }
