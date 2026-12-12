@@ -532,3 +532,51 @@ export async function getNationalExamCombined(input: {
     streams: streams.map((c, i) => ({ classId: c.id, className: c.name, learners: built[i]!.rows })),
   }
 }
+
+/**
+ * Removes the KJSEA/KPSEA results left behind by a learner whose record was
+ * deleted (rows shown as "Learner record deleted"). Class teacher and school
+ * admin only. Only ever touches a candidate with no learner record.
+ */
+export async function removeDeletedLearnerResults(input: {
+  schoolId: string
+  classId: string
+  exam: string
+  year: number
+  candidateId: string
+}): Promise<{ ok: true } | Fail> {
+  const { schoolId, classId, exam, year, candidateId } = input
+  if (!UUID_RE.test(schoolId) || !UUID_RE.test(classId) || !UUID_RE.test(candidateId) || !isNationalExamCode(exam) || !validYear(year)) {
+    return { ok: false, error: 'Invalid request' }
+  }
+  const access = await checkAccess(schoolId, classId, exam)
+  if (!access.allowed) return { ok: false, error: access.reason || 'Not authorized' }
+  if (!access.canEditNumbers) return { ok: false, error: 'Only the class teacher or the school admin can remove results.' }
+
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('national_exam_candidates')
+    .delete()
+    .eq('id', candidateId)
+    .eq('school_id', schoolId)
+    .eq('class_id', classId)
+    .eq('exam', exam)
+    .eq('year', year)
+    .is('learner_id', null)
+    .select('learner_name')
+  if (error) {
+    console.error('[national-exams] remove deleted learner failed', error.message)
+    return { ok: false, error: 'Could not remove. Please try again.' }
+  }
+  if (!data || data.length === 0) return { ok: false, error: 'Already removed, or the learner still exists.' }
+
+  const { error: logError } = await supabase.from('activity_logs').insert({
+    school_id: schoolId,
+    class_id: classId,
+    action: 'national_exam_results_removed',
+    details: `${exam} ${year}: removed results of deleted learner ${data[0].learner_name}`,
+    performed_by: access.enteredBy,
+  })
+  if (logError) console.error('[national-exams] activity log failed', logError.message)
+  return { ok: true }
+}

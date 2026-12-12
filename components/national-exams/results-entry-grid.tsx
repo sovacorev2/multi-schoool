@@ -31,6 +31,8 @@ interface Props {
   onCellsChange: (edits: CellEdit[]) => void
   onCellBlur: (learnerId: string, areaCode: string) => void
   onAssessmentNumberChange: (learnerId: string, value: string) => void
+  /** remove a deleted learner's leftover results (class teacher / admin) */
+  onRemoveDeleted?: (learner: SheetLearner) => void
 }
 
 export function ResultsEntryGrid({
@@ -44,6 +46,7 @@ export function ResultsEntryGrid({
   onCellsChange,
   onCellBlur,
   onAssessmentNumberChange,
+  onRemoveDeleted,
 }: Props) {
   const def = NATIONAL_EXAMS[exam]
   const areas = def.learningAreas
@@ -115,6 +118,15 @@ export function ResultsEntryGrid({
                     {learner.admissionNumber ? `Adm ${learner.admissionNumber}` : ''}
                     {!learner.inClass && (learner.editable ? ' No longer in this class' : ' Learner record deleted')}
                   </div>
+                  {!learner.editable && learner.id.startsWith('candidate:') && onRemoveDeleted && !readOnly && (
+                    <button
+                      type="button"
+                      onClick={() => onRemoveDeleted(learner)}
+                      className="mt-0.5 rounded border border-red-200 px-2 py-0.5 text-xs text-red-600 hover:bg-red-50"
+                    >
+                      Remove from results
+                    </button>
+                  )}
                 </td>
                 <td className="px-2 py-1">
                   <input

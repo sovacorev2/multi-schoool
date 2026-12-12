@@ -186,16 +186,32 @@ export async function deleteLearner(learnerId: string): Promise<{ success: boole
   const r = await classAccessOrError(learner.class_id, true)
   if ('error' in r) return { success: false, error: r.error }
 
+  // Deleting a learner removes them completely: marks go with the learner
+  // (ON DELETE CASCADE), and their KJSEA/KPSEA results are removed here too,
+  // so they no longer appear on the results sheet as "Learner record deleted".
+  // Looked up first, removed only once the learner is really gone.
+  const { data: candidates } = await supabase
+    .from('national_exam_candidates')
+    .select('id')
+    .eq('learner_id', learnerId)
+    .eq('school_id', r.access.schoolId)
+  const candidateIds = (candidates || []).map((c) => c.id as string)
+
   const { error } = await supabase.from('learners').delete().eq('id', learnerId)
   if (error) {
     console.error('[deleteLearner]', error.message)
     return { success: false, error: 'Could not delete the learner' }
   }
+  if (candidateIds.length > 0) {
+    // national_exam_results rows go with their candidate (ON DELETE CASCADE).
+    const { error: neErr } = await supabase.from('national_exam_candidates').delete().in('id', candidateIds)
+    if (neErr) console.error('[deleteLearner] national exam results not removed:', neErr.message)
+  }
   await logActivity({
     schoolId: r.access.schoolId,
     classId: learner.class_id,
     action: 'learner_deleted',
-    details: `Deleted learner ${learner.name}`,
+    details: `Deleted learner ${learner.name}${candidateIds.length ? ' and their KJSEA/KPSEA results' : ''}`,
     actor: r.access.actor,
   })
   return { success: true }

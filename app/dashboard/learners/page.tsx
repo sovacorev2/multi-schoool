@@ -359,7 +359,12 @@ export default function LearnersPage() {
   }
 
   async function handleDeleteLearner(learnerId: string) {
-    if (!confirm('Are you sure you want to delete this learner?')) return
+    const name = learners.find((l) => l.id === learnerId)?.name || 'this learner'
+    if (!confirm(
+      `Delete ${name} completely from the system?\n\n` +
+      `This removes the learner, all their marks and any KJSEA/KPSEA results (they will no longer appear on the results sheet or slip).\n\n` +
+      `This cannot be undone. If the learner has only moved to another stream, transfer them instead of deleting.`
+    )) return
 
     try {
       const result = await deleteLearner(learnerId)

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   getNationalExamSheet,
+  removeDeletedLearnerResults,
   saveNationalExamEntries,
   type EntryInput,
   type NationalExamSheet,
@@ -200,6 +201,21 @@ export function NationalExamSheetView({ schoolId, classId, exam, loginHref, init
     [sheet, scheduleSave]
   )
 
+  const handleRemoveDeleted = useCallback(
+    async (learner: NationalExamSheet['learners'][number]) => {
+      const candidateId = learner.id.replace(/^candidate:/, '')
+      if (!confirm(`Remove ${learner.name} from the ${exam} ${year} results?\n\nThis learner's record was deleted. Their results will be removed from the results sheet and slip. This cannot be undone.`)) return
+      const res = await removeDeletedLearnerResults({ schoolId, classId, exam, year, candidateId })
+      if (!res.ok) {
+        setSaveError(res.error)
+        setStatus('error')
+        return
+      }
+      setSheet((s) => (s ? { ...s, learners: s.learners.filter((l) => l.id !== learner.id) } : s))
+    },
+    [schoolId, classId, exam, year]
+  )
+
   const invalidCount = Object.keys(errors).length
   const busy = status === 'pending' || status === 'saving'
 
@@ -331,6 +347,7 @@ export function NationalExamSheetView({ schoolId, classId, exam, loginHref, init
               onCellsChange={handleCellsChange}
               onCellBlur={handleCellBlur}
               onAssessmentNumberChange={handleAssessmentNumber}
+              onRemoveDeleted={sheet.canEditNumbers ? handleRemoveDeleted : undefined}
             />
           ) : tab === 'combined' && sheet.canEditNumbers && sheet.streamCount > 1 ? (
             <CombinedResults schoolId={schoolId} classId={classId} exam={exam} year={year} />
