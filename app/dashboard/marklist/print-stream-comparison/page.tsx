@@ -8,6 +8,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useSchool } from '@/lib/school-context'
 import { cachedFetch, TTL } from '@/lib/query-cache'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
+import { alignSubjects, SUBJECT_COLUMNS, type SubjectRow } from '@/lib/standard-subjects'
 import { groupRostersBySession } from '@/lib/session-learners'
 
 interface StreamData {
@@ -26,6 +27,7 @@ export default function PrintStreamComparisonPage() {
   const searchParams = useSearchParams()
   const { currentSchool } = useSchool()
   const [streams, setStreams] = useState<StreamData[]>([])
+  const [subjectOrder, setSubjectOrder] = useState<string[]>([])
   const [loadFailed, setLoadFailed] = useState(false)
   const [baseClassName, setBaseClassName] = useState('')
   const [sessionInfo, setSessionInfo] = useState<any>(null)
@@ -72,7 +74,7 @@ export default function PrintStreamComparisonPage() {
       const streamClassIds = streamClasses.map((c: any) => c.id)
 
       // 3 parallel batch queries instead of N×3 sequential queries
-      const [streamSessions, allSubjectsData, allLearnersData] = await Promise.all([
+      const [streamSessions, streamSubjects, allLearnersData] = await Promise.all([
         supabase.from('sessions').select('id, class_id, exam_type_id, term, year')
           .in('class_id', streamClassIds)
           .eq('term', sessionData?.term)
@@ -80,12 +82,16 @@ export default function PrintStreamComparisonPage() {
           .eq('exam_type_id', sessionData?.exam_type_id)
           .then(r => r.data ?? []),
         cachedFetch(`subjects:batch:${streamClassIds.join(',')}`, () =>
-          supabase.from('subjects').select('id, name, class_id').in('class_id', streamClassIds).then(r => r.data ?? []),
+          supabase.from('subjects').select(SUBJECT_COLUMNS).in('class_id', streamClassIds).then(r => r.data ?? []),
           TTL.STATIC),
         cachedFetch(`learners:batch:v3:${streamClassIds.join(',')}`, () =>
           supabase.from('learners').select('id, name, class_id, status, class_since_year').in('class_id', streamClassIds).then(r => r.data ?? []),
           TTL.STATIC),
       ])
+
+      // The same subject has the same name in every stream from here on
+      const { subjects: allSubjectsData, names } = alignSubjects(streamSubjects as SubjectRow[])
+      setSubjectOrder(names)
 
       const sessionByClassId = new Map(streamSessions.map((s: any) => [s.class_id, s.id]))
       const sessionIds = streamSessions.map((s: any) => s.id)
@@ -197,7 +203,7 @@ export default function PrintStreamComparisonPage() {
   // Get all unique subjects
   const allSubjects = new Set<string>()
   streams.forEach(s => s.subjects.forEach(subj => allSubjects.add(subj.name)))
-  const subjectsList = Array.from(allSubjects).sort()
+  const subjectsList = Array.from(allSubjects).sort((a, b) => subjectOrder.indexOf(a) - subjectOrder.indexOf(b))
 
   return (
     <div className="bg-white" style={{ margin: 0, padding: 0 }}>

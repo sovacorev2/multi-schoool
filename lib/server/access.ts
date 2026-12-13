@@ -53,6 +53,14 @@ export function superAdminActor(id: Identity): string {
   return id.staff?.name ? `${id.staff.name} (ShuleTech)` : 'ShuleTech super admin'
 }
 
+/** The name to record if the user is this school's admin (or a super admin), else null. */
+export async function schoolAdminActor(schoolId: string): Promise<string | null> {
+  if (!isUuid(schoolId)) return null
+  const id = await getIdentity()
+  if (id.adminSchoolId === schoolId) return 'School admin'
+  return id.superAdmin ? superAdminActor(id) : null
+}
+
 export interface ClassAccess {
   classId: string
   className: string

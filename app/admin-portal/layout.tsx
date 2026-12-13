@@ -14,7 +14,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import {
   Shield, Eye, EyeOff, Settings, Clock, ArrowLeft,
   GraduationCap, Users, Lock, LogOut, CalendarClock, FolderOpen, Award,
-  ArrowUpCircle, CalendarCheck, Menu,
+  ArrowUpCircle, CalendarCheck, Menu, BookOpen,
 } from 'lucide-react'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet'
 import { InstallAppButton } from '@/components/install-app'
@@ -29,6 +29,7 @@ import { PUBLIC_SCHOOL_COLUMNS } from '@/lib/school-fields'
 const BASE_NAV_ITEMS = [
   { href: '/admin-portal', label: 'Overview', icon: Clock, exact: true },
   { href: '/admin-portal/classes-exams', label: 'Classes & Exams', icon: GraduationCap },
+  { href: '/admin-portal/subjects', label: 'Subjects', icon: BookOpen },
   { href: '/admin-portal/national-exams', label: 'National Exams', icon: Award },
   { href: '/admin-portal/new-year', label: 'New School Year', icon: CalendarCheck },
   { href: '/admin-portal/promotions', label: 'Promotions', icon: ArrowUpCircle },
@@ -311,10 +312,10 @@ function AdminPortalShell({ children }: { children: React.ReactNode }) {
   }
 
   const navItemsWithFeatures = [
-    ...BASE_NAV_ITEMS.slice(0, 3),
+    ...BASE_NAV_ITEMS.slice(0, 4),
     ...(school?.feature_timetabling ? [{ href: '/admin-portal/timetable', label: 'Timetable', icon: CalendarClock }] : []),
     ...(school?.feature_exam_hub ? [{ href: '/admin-portal/resources', label: 'Resource Centre', icon: FolderOpen }] : []),
-    ...BASE_NAV_ITEMS.slice(3),
+    ...BASE_NAV_ITEMS.slice(4),
   ]
 
   const activeItem = navItemsWithFeatures.find((item) => (item.exact ? pathname === item.href : pathname.startsWith(item.href)))

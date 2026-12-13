@@ -15,6 +15,7 @@ import {
 } from './grading-utils.ts'
 import { matchesGender, type GenderChoice } from './gender.ts'
 import { belongsToSession, type RosterLearner } from './promotion.ts'
+import { alignSubjects, subjectKey, type SubjectRow } from './standard-subjects.ts'
 
 export interface ExamSession {
   id: string
@@ -45,7 +46,7 @@ export interface CombinedInput {
   /** Every stream of the grade. */
   classes: { id: string; name: string }[]
   sessions: ExamSession[]
-  subjects: { id: string; name: string; class_id: string }[]
+  subjects: SubjectRow[]
   learners: CombinedLearner[]
   marks: { session_id: string; learner_id: string; subject_id: string; score: number | string | null }[]
   /** One stream, or null for the whole grade. */
@@ -96,7 +97,6 @@ const termNumber = (term: string) => Number(/\d+/.exec(term)?.[0] ?? 0)
 const mean = (n: number[]) => n.reduce((a, b) => a + b, 0) / n.length
 // Sums of fractions differ in the last digits, which would break equal positions.
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100
-const subjectKey = (name: string) => name.trim().replace(/\s+/g, ' ').toUpperCase()
 
 /** The different exams in these sessions, oldest first. */
 export function examsOf(sessions: ExamSession[]): Exam[] {
@@ -127,9 +127,10 @@ export function combineExams(input: CombinedInput): CombinedResult {
     const exam = examIndex.get(examKey(s))
     if (exam !== undefined && className.has(s.class_id)) sessions.set(s.id, { exam, classId: s.class_id })
   }
-  const subjectNames = new Map(input.subjects.map((s) => [s.id, subjectKey(s.name)]))
-  const displayName = new Map<string, string>()
-  for (const s of input.subjects) if (!displayName.has(subjectKey(s.name))) displayName.set(subjectKey(s.name), s.name.trim())
+  // The same subject gets one name across the streams, in the school's order.
+  const aligned = alignSubjects(input.subjects, classId)
+  const subjectNames = new Map(aligned.subjects.map((s) => [s.id, subjectKey(s.name)]))
+  const displayName = new Map(aligned.names.map((name) => [subjectKey(name), name]))
   const learners = new Map(input.learners.map((l) => [l.id, l]))
 
   // Scores: learner > exam > subject.
@@ -180,7 +181,7 @@ export function combineExams(input: CombinedInput): CombinedResult {
       }
     })
   }
-  const subjectKeys = [...examsWithSubject.keys()].sort((a, b) => a.localeCompare(b))
+  const subjectKeys = [...displayName.keys()].filter((key) => examsWithSubject.has(key))
 
   for (const { learner, classId: home } of listed) {
     const perExam = scores.get(learner.id)

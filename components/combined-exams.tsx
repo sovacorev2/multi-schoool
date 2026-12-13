@@ -18,6 +18,7 @@ import { fetchMarkedOutsiders } from '@/lib/session-learners'
 import {
   classesInGrade, combineExams, examsOf, movers, type CombinedInput, type CombinedLearner, type CombinedRow, type ExamSession,
 } from '@/lib/combined-exams'
+import { SUBJECT_COLUMNS, type SubjectRow } from '@/lib/standard-subjects'
 import { combinedExamsCsv, combinedExamsHtml, examLabel, PARTIAL_NOTE, short, signed } from '@/lib/combined-exams-print'
 
 type Loaded = Pick<CombinedInput, 'classes' | 'sessions' | 'subjects' | 'learners' | 'marks'> & { keys: string }
@@ -35,8 +36,8 @@ async function loadGrade(schoolId: string, className: string, year: number, exam
     fetchAllRows<ExamSession>((from, to) =>
       supabase.from('sessions').select('id, class_id, exam_type_id, term, year, exam_types(name, display_order)')
         .in('class_id', classIds).eq('year', year).order('id').range(from, to) as any),
-    fetchAllRows<{ id: string; name: string; class_id: string }>((from, to) =>
-      supabase.from('subjects').select('id, name, class_id').in('class_id', classIds).order('id').range(from, to)),
+    fetchAllRows<SubjectRow>((from, to) =>
+      supabase.from('subjects').select(SUBJECT_COLUMNS).in('class_id', classIds).order('id').range(from, to)),
     fetchAllRows<CombinedLearner>((from, to) =>
       supabase.from('learners').select('id, name, class_id, gender, status, class_since_year').in('class_id', classIds).order('id').range(from, to)),
   ])

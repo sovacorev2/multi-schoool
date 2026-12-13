@@ -1,13 +1,13 @@
 'use client'
 
-import React from "react"
-
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { addSubject, renameSubject, deleteSubject } from '@/app/actions/subjects'
+import { renameSubject, deleteSubject } from '@/app/actions/subjects'
 import { cacheInvalidatePrefix } from '@/lib/query-cache'
 import { useClass } from '@/lib/class-context'
-import { Plus, Trash2, Edit2 } from 'lucide-react'
+import { Trash2, Edit2 } from 'lucide-react'
+import { SubjectPicker } from '@/components/subject-picker'
+import { isStandardCode, standardLabel, subjectLevel } from '@/lib/standard-subjects'
 import type { Subject } from '@/lib/types'
 import { getStoredTeacherId } from '@/lib/teacher-permissions'
 
@@ -17,7 +17,6 @@ export default function SubjectsPage() {
   const [assignedSubjectIds, setAssignedSubjectIds] = useState<Set<string>>(new Set())
   const [isClassTeacher, setIsClassTeacher] = useState(false)
   const [pinManagementEnabled, setPinManagementEnabled] = useState(false)
-  const [subjectName, setSubjectName] = useState('')
   const [isLoading, setIsLoading] = useState(true)
   const [isSubmitting, setIsSubmitting] = useState(false)
   
@@ -106,7 +105,8 @@ export default function SubjectsPage() {
         .from('subjects')
         .select('*')
         .eq('class_id', currentClass.id)
-        .order('name', { ascending: true })
+        .order('sort_order')
+        .order('name')
 
       if (error) throw error
       setSubjects(data || [])
@@ -114,30 +114,6 @@ export default function SubjectsPage() {
       console.error('Error fetching subjects:', error)
     } finally {
       setIsLoading(false)
-    }
-  }
-
-  async function handleAddSubject(e: React.FormEvent) {
-    e.preventDefault()
-    if (!subjectName.trim() || !currentClass) return
-
-    setIsSubmitting(true)
-    try {
-      const result = await addSubject(currentClass.id, subjectName)
-      if (!result.success) {
-        alert(result.error || 'Could not add the subject')
-        return
-      }
-      // The other pages keep the subject list for 5 minutes; make them reload it
-      cacheInvalidatePrefix('subjects:')
-      if (result.subject) {
-        setSubjects([...subjects, result.subject])
-        setSubjectName('')
-      }
-    } catch (error) {
-      console.error('Error adding subject:', error)
-    } finally {
-      setIsSubmitting(false)
     }
   }
 
@@ -211,40 +187,20 @@ export default function SubjectsPage() {
         )}
       </div>
 
-      {/* Add Subject Form - Hidden only for PIN subject-teachers (not class teachers, not admins) */}
-      {(!pinManagementEnabled || isAdminBypass || isClassTeacher) && (
-        <div className="bg-card dark:bg-card rounded-lg shadow-sm border border-border dark:border-border p-8">
-          <h2 className="text-xl font-bold text-gray-900 mb-6">Add New Subject</h2>
-          
-          <form onSubmit={handleAddSubject} className="space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {/* Subject Name */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Subject Name</label>
-                <input
-                  type="text"
-                  value={subjectName}
-                  onChange={(e) => setSubjectName(e.target.value)}
-                  placeholder="e.g., Mathematics, English, Science"
-                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                  required
-                />
-              </div>
-
-              {/* Add Button */}
-              <div className="flex items-end">
-                <button
-                  type="submit"
-                  disabled={isSubmitting || !subjectName.trim()}
-                  className="w-full px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg transition-colors disabled:bg-gray-400"
-                >
-                  <Plus className="w-5 h-5 inline-block mr-2" />
-                  Add Subject
-                </button>
-              </div>
-            </div>
-          </form>
-        </div>
+      {/* Add subjects - hidden only for PIN subject-teachers (not class teachers, not admins) */}
+      {currentClass && (!pinManagementEnabled || isAdminBypass || isClassTeacher) && (
+        <SubjectPicker
+          key={currentClass.id}
+          classId={currentClass.id}
+          className={currentClass.name}
+          subjects={subjects}
+          isAdmin={isAdminBypass}
+          onAdded={() => {
+            // The other pages keep the subject list for 5 minutes; make them reload it
+            cacheInvalidatePrefix('subjects:')
+            fetchSubjects()
+          }}
+        />
       )}
 
       {/* Subjects List */}
@@ -268,7 +224,7 @@ export default function SubjectsPage() {
             <div className="p-8 text-center text-gray-500">
               {pinManagementEnabled && !isClassTeacher 
                 ? 'No subjects assigned to you in this class.'
-                : 'No subjects added yet. Add your first subject above.'}
+                : 'No subjects added yet. Tick the first ones above.'}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 p-8">
@@ -295,6 +251,9 @@ export default function SubjectsPage() {
                       <h3 className={`font-semibold text-foreground dark:text-foreground`}>
                         {subject.name}
                       </h3>
+                      {isStandardCode(subject.standard_code) && (
+                        <p className="text-xs text-muted-foreground mt-1">{standardLabel(subject.standard_code, subjectLevel(currentClass?.name ?? ''))}</p>
+                      )}
                       {statusText && (
                         <p className="text-xs text-muted-foreground mt-1">
                           {statusText}
@@ -340,6 +299,7 @@ export default function SubjectsPage() {
                 className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                 placeholder="Subject name"
               />
+              <p className="text-xs text-gray-600 mt-2">This is how the subject reads on marklists and reports. Its marks stay.</p>
             </div>
 
             <div className="flex gap-2 pt-4">

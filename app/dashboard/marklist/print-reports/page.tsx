@@ -87,6 +87,7 @@ export default function PrintReportsPage() {
           .from('subjects')
           .select('id, name, class_id')
           .eq('class_id', classId)
+          .order('sort_order')
           .order('name')
         setSubjects(subjectsData || [])
 

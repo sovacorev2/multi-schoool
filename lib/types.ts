@@ -27,7 +27,12 @@ export interface Learner {
 export interface Subject {
   id: string
   class_id: string
+  /** How the school writes it. */
   name: string
+  /** Which standard subject it is (lib/standard-subjects.ts); null until confirmed. */
+  standard_code?: string | null
+  /** The school's own order; null = after the ordered ones, A to Z. */
+  sort_order?: number | null
   is_custom: boolean
   created_at: string
 }

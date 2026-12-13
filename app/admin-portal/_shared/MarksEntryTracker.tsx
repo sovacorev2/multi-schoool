@@ -113,7 +113,7 @@ export function MarksEntryTracker({ schoolId, deadlines }: { schoolId: string; d
     // page cap across a whole school - must paginate or large schools silently
     // lose data past row 1000 and everything past it looks "not entered".
     const [subjectsRes, learners, assignmentsRes, teachersRes, marks] = await Promise.all([
-      supabase.from('subjects').select('id, name, class_id').in('class_id', classIds),
+      supabase.from('subjects').select('id, name, class_id').in('class_id', classIds).order('sort_order').order('name'),
       fetchAllRows<{ id: string; class_id: string; status: string | null; class_since_year: number | null }>((from, to) =>
         supabase.from('learners').select('id, class_id, status, class_since_year').in('class_id', classIds).order('id').range(from, to)
       ),

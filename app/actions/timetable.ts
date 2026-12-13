@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { getIdentity, isUuid, logActivity, superAdminActor } from '@/lib/server/access'
+import { OTHER, subjectKey, suggestCode } from '@/lib/standard-subjects'
 
 // Timetable writes (admin portal Timetable page). SECURITY: the page used to
 // write the timetable tables with the public key, so anyone could change or
@@ -186,19 +187,23 @@ export async function setSubjectPeriods(schoolId: string, subjectId: string, per
   return { error: error ? { message: error.message } : null }
 }
 
-/** A custom subject added from the timetable editor. */
+/**
+ * A custom subject added from the timetable editor (school admin only). Like
+ * every typed name, it waits on the Subjects page to be confirmed if it looks
+ * like one from the standard list.
+ */
 export async function addTimetableSubject(schoolId: string, classId: string, name: string): Promise<{ data: any | null; error: { message: string } | null }> {
   if (!isUuid(schoolId) || !isUuid(classId)) return { data: null, error: { message: 'Class not found' } }
   const id = await getIdentity()
   if (id.adminSchoolId !== schoolId && !id.superAdmin) return { data: null, error: { message: 'Please log in as the school admin again.' } }
-  const clean = typeof name === 'string' ? name.trim().replace(/\s+/g, ' ') : ''
+  const clean = typeof name === 'string' ? subjectKey(name) : ''
   if (!clean || clean.length > 80) return { data: null, error: { message: 'Enter a subject name' } }
   const refErr = await checkReferences(schoolId, [{ class_id: classId }])
   if (refErr) return { data: null, error: { message: refErr } }
   const supabase = await createClient()
   const { data, error } = await supabase
     .from('subjects')
-    .insert({ class_id: classId, name: clean, is_custom: true, periods_per_week: 0 })
+    .insert({ class_id: classId, name: clean, is_custom: true, periods_per_week: 0, standard_code: suggestCode(clean) ? null : OTHER })
     .select('id, class_id, name, periods_per_week')
     .single()
   return { data: data || null, error: error ? { message: error.code === '23505' ? `${clean} already exists in this class` : error.message } : null }

@@ -155,3 +155,16 @@ test('girls only: positions stay out of everyone, averages are the girls\' own',
   assert.deepEqual(run({ ...data, gender: 'M' }).rows.map((r) => [r.name, r.rank]), [['Ben', 1]])
   assert.equal(run(data).rows.length, 4)
 })
+
+test('confirmed subjects share a column across streams, in the school order', () => {
+  const coded = [
+    { id: 'em', name: 'MATHS', class_id: EAST, standard_code: 'MAT', sort_order: 1 }, { id: 'ee', name: 'CRE', class_id: EAST, standard_code: 'REL', sort_order: 2 },
+    { id: 'wm', name: 'MATHEMATICS', class_id: WEST, standard_code: 'MAT', sort_order: 1 }, { id: 'we', name: 'IRE', class_id: WEST, standard_code: 'REL', sort_order: 2 },
+  ]
+  // Moved from WEST to EAST between the two exams
+  const marks = [mark('w1', 'Ann', 'wm', 40), mark('w1', 'Ann', 'we', 50), mark('e2', 'Ann', 'em', 60), mark('e2', 'Ann', 'ee', 70)]
+  const r = run({ subjects: coded, learners: [learner('Ann')], marks })
+  assert.deepEqual(r.subjects.map((s) => [s.name, s.average]), [['MATHS', 50], ['CRE', 60]])
+  // Not confirmed: four separate subjects, as before
+  assert.equal(run({ subjects: coded.map(({ standard_code, sort_order, ...s }) => s), learners: [learner('Ann')], marks }).subjects.length, 4)
+})

@@ -76,7 +76,7 @@ export default function MySubjectPage() {
       const supabase = createClient();
 
       const [{ data: allSubjects }, { data: schoolRow }, sessionsRes] = await Promise.all([
-        supabase.from("subjects").select("id, name").eq("class_id", currentClass.id).order("name"),
+        supabase.from("subjects").select("id, name").eq("class_id", currentClass.id).order("sort_order").order("name"),
         supabase.from("schools").select("feature_pin_management").eq("id", currentSchool.id).single(),
         supabase
           .from("sessions")

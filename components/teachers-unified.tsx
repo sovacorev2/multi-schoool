@@ -133,6 +133,7 @@ export function TeachersUnified({ schoolId, schoolName, schoolCode, whatsappEnab
         .from('subjects')
         .select('*')
         .in('class_id', classIds)
+        .order('sort_order')
         .order('name')
       subjectsRes = data || []
     }
@@ -155,6 +156,7 @@ export function TeachersUnified({ schoolId, schoolName, schoolCode, whatsappEnab
       .from('subjects')
       .select('*')
       .eq('class_id', classId)
+      .order('sort_order')
       .order('name')
 
     setClassSubjects(subjectsRes || [])

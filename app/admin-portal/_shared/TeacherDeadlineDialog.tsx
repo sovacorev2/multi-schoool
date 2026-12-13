@@ -48,7 +48,7 @@ export function TeacherDeadlineDialog({
     const supabase = createClient()
 
     const [subjectsRes, assignmentsRes, overridesRes] = await Promise.all([
-      supabase.from('subjects').select('id, name').eq('class_id', classId).order('name'),
+      supabase.from('subjects').select('id, name').eq('class_id', classId).order('sort_order').order('name'),
       supabase.from('teacher_assignments').select('user_id, subject_id').eq('class_id', classId).eq('is_active', true).not('subject_id', 'is', null),
       supabase.from('teacher_deadline_overrides').select('*').eq('session_id', sessionId),
     ])

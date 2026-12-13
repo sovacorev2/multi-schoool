@@ -8,6 +8,7 @@ import { useSchool } from '@/lib/school-context'
 import { cachedFetch, TTL } from '@/lib/query-cache'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { groupRostersBySession } from '@/lib/session-learners'
+import { alignSubjects, SUBJECT_COLUMNS, type SubjectRow } from '@/lib/standard-subjects'
 import { getSubjectDisplay } from '@/lib/subject-utils'
 import { getGradeLevelByClass } from '@/lib/grading-utils'
 
@@ -84,7 +85,7 @@ export default function PrintCombinedMarklistPage() {
       const streamClassIds = streamClasses.map(c => c.id)
 
       // 3 parallel batch queries instead of N×3 sequential queries
-      const [streamSessions, allSubjectsData, allLearnersData] = await Promise.all([
+      const [streamSessions, streamSubjects, allLearnersData] = await Promise.all([
         supabase.from('sessions').select('id, class_id, exam_type_id, term, year')
           .in('class_id', streamClassIds)
           .eq('term', sessionData?.term)
@@ -92,12 +93,15 @@ export default function PrintCombinedMarklistPage() {
           .eq('exam_type_id', sessionData?.exam_type_id)
           .then(r => r.data ?? []),
         cachedFetch(`subjects:batch:${streamClassIds.join(',')}`, () =>
-          supabase.from('subjects').select('id, name, class_id').in('class_id', streamClassIds).order('name').then(r => r.data ?? []),
+          supabase.from('subjects').select(SUBJECT_COLUMNS).in('class_id', streamClassIds).then(r => r.data ?? []),
           TTL.STATIC),
         cachedFetch(`learners:batch:v3:${streamClassIds.join(',')}`, () =>
           supabase.from('learners').select('id, name, class_id, status, class_since_year').in('class_id', streamClassIds).order('name').then(r => r.data ?? []),
           TTL.STATIC),
       ])
+
+      // The same subject has the same name in every stream from here on
+      const { subjects: allSubjectsData, names: subjectOrder } = alignSubjects(streamSubjects as SubjectRow[])
 
       const sessionByClassId = new Map(streamSessions.map((s: any) => [s.class_id, s.id]))
       const sessionIds = streamSessions.map((s: any) => s.id)
@@ -170,7 +174,7 @@ export default function PrintCombinedMarklistPage() {
       })
 
       setLearners(rankedLearners)
-      setSubjects(Array.from(allSubjectsMap.values()).sort((a, b) => a.name.localeCompare(b.name)))
+      setSubjects(Array.from(allSubjectsMap.values()).sort((a, b) => subjectOrder.indexOf(a.name) - subjectOrder.indexOf(b.name)))
     } catch (err) {
       console.error('Error fetching combined marklist:', err)
       setLoadFailed(true)

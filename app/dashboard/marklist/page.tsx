@@ -44,6 +44,7 @@ import { whatsappNumber } from '@/lib/national-exams'
 import { getStoredTeacherId } from '@/lib/teacher-permissions'
 import { AdminPasswordGate, useAdminPrintGate } from '@/components/admin-password-gate'
 import { transferLearner } from '@/app/actions/learners'
+import { alignSubjects, SUBJECT_COLUMNS, type SubjectRow } from '@/lib/standard-subjects'
 import { fetchClassRoster, activeOnly, rosterForSession, groupRostersBySession, ROSTER_COLUMNS, type RosterRow } from '@/lib/session-learners'
 
 
@@ -245,7 +246,7 @@ export default function MarklistPage() {
       const classId = currentClass.id
       const [sessionsData, subjectsData, learnersData] = await Promise.all([
         cachedFetch(`sessions:${classId}`, () => supabase.from('sessions').select('id, class_id, school_id, exam_type_id, term, year, is_locked, deadline_datetime, exam_types(id, name, display_order)').eq('class_id', classId).then(r => r.data ?? []), TTL.SHORT),
-        cachedFetch(`subjects:${classId}`, () => supabase.from('subjects').select('id, name, class_id').eq('class_id', classId).order('name').then(r => r.data ?? []), TTL.STATIC),
+        cachedFetch(`subjects:${classId}`, () => supabase.from('subjects').select('id, name, class_id').eq('class_id', classId).order('sort_order').order('name').then(r => r.data ?? []), TTL.STATIC),
         fetchClassRoster(supabase, classId),
       ])
       // Wrap in response-shaped objects so existing destructuring still works
@@ -352,7 +353,7 @@ export default function MarklistPage() {
       // page cap across a whole school - must paginate or large schools silently
       // lose data past row 1000 and everything past it looks "not entered".
       const [subjectsRes2, allLearners, allMarks] = await Promise.all([
-        supabase.from('subjects').select('id, name, class_id').in('class_id', classIds),
+        supabase.from('subjects').select(SUBJECT_COLUMNS).in('class_id', classIds),
         fetchAllRows<{ id: string; name: string; class_id: string; gender: string | null; status?: string | null; class_since_year?: number | null }>((from, to) =>
           supabase.from('learners').select('id, name, class_id, gender, status, class_since_year').in('class_id', classIds).order('id').range(from, to)
         ),
@@ -598,10 +599,15 @@ export default function MarklistPage() {
       // comparison against a Grade 9 subject's mean, so pooling them school-wide
       // produces a meaningless ranking.
       const subjectAggByCategory = new Map<string, Map<string, { sum: number; count: number; classIds: Set<string> }>>()
-      for (const subj of (allSubjects || [])) {
+      // One name per subject within a level, whatever each class calls it
+      const subjectsInLevel = new Map<string, SubjectRow[]>()
+      for (const subj of (allSubjects || []) as SubjectRow[]) {
+        const category = classIdToCategory.get(subj.class_id) || 'Other'
+        subjectsInLevel.set(category, [...(subjectsInLevel.get(category) ?? []), subj])
+      }
+      for (const [category, subj] of [...subjectsInLevel].flatMap(([c, list]) => alignSubjects(list).subjects.map(s => [c, s] as const))) {
         const subjMarks = (allMarks || []).filter(m => m.subject_id === subj.id && m.score !== null)
         if (subjMarks.length === 0) continue
-        const category = classIdToCategory.get(subj.class_id) || 'Other'
         const key = subj.name.trim().toUpperCase()
         if (!subjectAggByCategory.has(category)) subjectAggByCategory.set(category, new Map())
         const subjectAgg = subjectAggByCategory.get(category)!
@@ -681,7 +687,7 @@ export default function MarklistPage() {
       const streamClassIds = streamClasses.map(c => c.id)
 
       // 4 parallel batch queries instead of sequential per-class fetches
-      const [allSessions, allSubjects, allLearners] = await Promise.all([
+      const [allSessions, streamSubjects, allLearners] = await Promise.all([
         supabase.from('sessions').select('id, class_id, exam_type_id, term, year, exam_types(id, name, display_order)')
           .in('class_id', streamClassIds)
           .eq('term', selectedSession.term)
@@ -689,12 +695,15 @@ export default function MarklistPage() {
           .eq('exam_type_id', selectedSession.exam_type_id)
           .then(r => r.data),
         cachedFetch(`subjects:batch:${streamClassIds.join(',')}`, () =>
-          supabase.from('subjects').select('id, name, class_id').in('class_id', streamClassIds).then(r => r.data ?? []),
+          supabase.from('subjects').select(SUBJECT_COLUMNS).in('class_id', streamClassIds).then(r => r.data ?? []),
           TTL.STATIC),
         cachedFetch(`learners:batch:v3:${streamClassIds.join(',')}`, () =>
           supabase.from('learners').select('id, name, class_id, status, class_since_year').in('class_id', streamClassIds).then(r => r.data ?? []),
           TTL.STATIC),
       ])
+
+      // The same subject has the same name in every stream from here on
+      const { subjects: allSubjects, names: subjectOrder } = alignSubjects(streamSubjects as SubjectRow[])
 
       const sessionIds = allSessions?.map(s => s.id) || []
       // Paginated - marks across several streams' worth of learners × subjects
@@ -748,7 +757,7 @@ export default function MarklistPage() {
       })
       
       // Sort subject names to ensure consistent display order
-      allSubjectNamesOrdered.sort((a, b) => a.localeCompare(b))
+      allSubjectNamesOrdered.sort((a, b) => subjectOrder.indexOf(a) - subjectOrder.indexOf(b))
 
       const streamsData = []
 
@@ -925,6 +934,12 @@ export default function MarklistPage() {
         return
       }
 
+      // The same subject has the same name in every stream from here on
+      const gradeClassIds = streamClasses.map(c => c.id)
+      const gradeSubjects = await cachedFetch(`subjects:batch:${gradeClassIds.join(',')}`, () =>
+        supabase.from('subjects').select(SUBJECT_COLUMNS).in('class_id', gradeClassIds).then(r => r.data ?? []),
+        TTL.STATIC)
+      const { subjects: allSubjects, names: subjectOrder } = alignSubjects(gradeSubjects as SubjectRow[])
       const allSubjectsMap = new Map<string, { id: string; name: string }>()
       const allLearners: {
         id: string
@@ -951,8 +966,8 @@ export default function MarklistPage() {
 
         const sessionId = classSessions?.[0]?.id
 
-        const [clsSubjects, clsRoster, clsMarks] = await Promise.all([
-          cachedFetch(`subjects:${cls.id}`, () => supabase.from('subjects').select('id, name, class_id').eq('class_id', cls.id).order('name').then(r => r.data ?? []), TTL.STATIC),
+        const clsSubjects = allSubjects.filter(s => s.class_id === cls.id)
+        const [clsRoster, clsMarks] = await Promise.all([
           fetchClassRoster(supabase, cls.id),
           sessionId
             ? cachedFetch(`marks:${sessionId}`, () => supabase.from('marks').select('id, session_id, learner_id, subject_id, score').eq('session_id', sessionId).then(r => r.data ?? []), TTL.MARKS)
@@ -1036,7 +1051,7 @@ export default function MarklistPage() {
         })
       }
 
-      const subjectsArray = Array.from(allSubjectsMap.values()).sort((a, b) => a.name.localeCompare(b.name))
+      const subjectsArray = Array.from(allSubjectsMap.values()).sort((a, b) => subjectOrder.indexOf(a.name) - subjectOrder.indexOf(b.name))
 
       setCombinedMarklistData({
         baseClassName,
@@ -1160,7 +1175,7 @@ export default function MarklistPage() {
   const [currentMarksRes, previousMarksRes, targetSubjectsRes, targetLearnersRes] = await Promise.all([
     supabase.from('marks').select('learner_id, subject_id, score').eq('session_id', currentSessionForComparison.id),
     supabase.from('marks').select('learner_id, subject_id, score').eq('session_id', previousSession.id),
-    isSameClass ? Promise.resolve({ data: subjects }) : supabase.from('subjects').select('id, name, class_id').eq('class_id', targetClassId).order('name'),
+    isSameClass ? Promise.resolve({ data: subjects }) : supabase.from('subjects').select('id, name, class_id').eq('class_id', targetClassId).order('sort_order').order('name'),
     isSameClass ? Promise.resolve(null) : fetchClassRoster(supabase, targetClassId),
   ])
 
