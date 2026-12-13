@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef, Suspense } from 'react'
+import { useState, useEffect, useRef, Suspense, type ReactNode } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { ensureExamSession } from '@/app/actions/marks'
@@ -15,15 +15,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { LogIn, AlertCircle } from 'lucide-react'
+import { SchoolLoginShell } from '@/components/school-login-shell'
+import { AlertCircle, ArrowRight, Calendar, ChevronDown, ClipboardList, FileText, GraduationCap, Lock, ShieldCheck, Users } from 'lucide-react'
 import type { Class, ExamType } from '@/lib/types'
 import { SchoolLockedScreen } from '@/components/school-locked-screen'
 
 const CURRENT_YEAR = new Date().getFullYear()
 const TERMS = ['Term 1', 'Term 2', 'Term 3']
+const YEARS = Array.from({ length: 6 }, (_, i) => String(CURRENT_YEAR + 1 - i))
+const FIELD = 'h-11 rounded-xl border-sky-200 bg-sky-50 text-slate-800'
 
 // Helper to sort classes: PP1, PP2, then Grade 1, 2, 3... with streams alphabetically
 
@@ -93,6 +94,7 @@ function HomePageContent() {
   }, [selectedBaseClass, selectedStream, availableStreams, hasStreams])
   
   const [isLoading, setIsLoading] = useState(false)
+  const [showClassLogin, setShowClassLogin] = useState(false)
   const [isFetchingData, setIsFetchingData] = useState(true)
   const [error, setError] = useState('')
   const [isUsingFallback, setIsUsingFallback] = useState(false)
@@ -291,203 +293,223 @@ function HomePageContent() {
     return null
   }
 
+  const pinSchool = !!currentSchool.feature_pin_management
+  // Without PINs the class form is the only way in, so it is always open.
+  const formOpen = !pinSchool || showClassLogin
+
   return (
-    <div className="min-h-screen bg-background dark:bg-background flex items-center justify-center p-4">
-      <Card className="w-full max-w-md shadow-lg bg-card dark:bg-card border-border dark:border-border">
-        <CardHeader className="text-center space-y-4 pb-6">
-          <div className="flex justify-center mb-4">
-            {currentSchool.logo_url ? (
-              <img 
-                src={currentSchool.logo_url}
-                alt={`${currentSchool.name} logo`}
-                className="w-20 h-20 object-contain"
-                onError={(e) => {
-                  // If Blob URL fails, show initials fallback
-                  const target = e.currentTarget as HTMLImageElement
-                  target.style.display = 'none'
-                  const fallback = target.nextElementSibling as HTMLElement
-                  if (fallback) fallback.style.display = 'flex'
-                }}
-              />
-            ) : null}
-            <div 
-              className="w-20 h-20 rounded-full items-center justify-center text-white font-bold text-2xl"
-              style={{ 
-                backgroundColor: currentSchool.primary_color || '#2563eb', 
-                display: currentSchool.logo_url ? 'none' : 'flex'
-              }}
-            >
-              {currentSchool.short_name?.substring(0, 2) || currentSchool.name.substring(0, 2).toUpperCase()}
-            </div>
+    <SchoolLoginShell school={currentSchool}>
+      {pinSchool && (
+        <div className="mb-7">
+          <button
+            type="button"
+            onClick={() => router.push(`/teacher-pin-login?school=${currentSchool.code}`)}
+            className="flex w-full items-center justify-between gap-3 rounded-2xl bg-gradient-to-b from-[#0a78ea] to-[#0556b8] px-6 py-5 text-white shadow-lg shadow-blue-300/60 transition hover:brightness-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b63ce]"
+          >
+            <ShieldCheck className="h-9 w-9 shrink-0" aria-hidden="true" />
+            <span className="text-xl font-bold sm:text-2xl">Teacher PIN Login</span>
+            <ArrowRight className="h-7 w-7 shrink-0" aria-hidden="true" />
+          </button>
+          <p className="mt-3 flex items-center justify-center gap-2 text-sm italic text-slate-600">
+            <Lock className="h-4 w-4" aria-hidden="true" />
+            Secure &bull; Fast &bull; Teacher Access
+          </p>
+        </div>
+      )}
+
+      <section className="overflow-hidden rounded-2xl border border-sky-200 bg-white/80 shadow-sm">
+        {pinSchool ? (
+          <button
+            type="button"
+            onClick={() => setShowClassLogin((open) => !open)}
+            aria-expanded={formOpen}
+            aria-controls="class-login"
+            className="flex w-full items-center gap-4 bg-sky-50 px-5 py-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#0b63ce]"
+          >
+            <Users className="h-8 w-8 shrink-0" aria-hidden="true" />
+            <span className="flex-1">
+              <span className="block text-lg font-bold">Alternative Login</span>
+              <span className="block text-sm text-slate-600">Log in with your class password</span>
+            </span>
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sky-100">
+              <ChevronDown className={`h-5 w-5 transition-transform ${formOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+            </span>
+          </button>
+        ) : (
+          <div className="flex items-center gap-4 bg-sky-50 px-5 py-4">
+            <Users className="h-8 w-8 shrink-0" aria-hidden="true" />
+            <h2 className="text-lg font-bold">Choose your class and exam</h2>
           </div>
-          <div className="flex-1">
-            <CardTitle className="text-2xl font-bold mb-2 text-foreground dark:text-foreground">{currentSchool.name}</CardTitle>
-            <CardDescription className="text-base text-muted-foreground dark:text-muted-foreground">Exam Marks Entry System</CardDescription>
+        )}
+
+        {formOpen && (
+        <div id="class-login" className="space-y-5 border-t border-sky-100 p-5">
+        {error && (
+          <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-600 text-red-700 dark:text-red-400 px-4 py-3 rounded-lg text-sm">
+            {error}
           </div>
-          {currentSchool.feature_pin_management && (
-            <Button
-              onClick={() => router.push(`/teacher-pin-login?school=${currentSchool.code}`)}
-              variant="outline"
-              className="text-primary dark:text-accent border-primary dark:border-accent hover:bg-primary/10 dark:hover:bg-accent/10"
-            >
-              <LogIn className="w-4 h-4 mr-2" />
-              Teacher PIN Login
-            </Button>
-          )}
-        </CardHeader>
+        )}
 
-        <CardContent className="space-y-5">
-          {error && (
-            <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-600 text-red-700 dark:text-red-400 px-4 py-3 rounded-lg text-sm">
-              {error}
-            </div>
-          )}
+        {isUsingFallback && !error && (
+          <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-600 text-amber-800 dark:text-amber-400 px-4 py-3 rounded-lg text-sm flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+            <span>Using offline data - Database connection temporarily unavailable</span>
+          </div>
+        )}
 
-          {isUsingFallback && !error && (
-            <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-600 text-amber-800 dark:text-amber-400 px-4 py-3 rounded-lg text-sm flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
-              <span>Using offline data - Database connection temporarily unavailable</span>
-            </div>
-          )}
-
-          {isFetchingData && !error ? (
-            <div className="text-center py-8 text-muted-foreground dark:text-muted-foreground">Loading...</div>
-          ) : !error ? (
-            <>
-              {/* Class Selection - with stream grouping if applicable */}
-              {hasStreams ? (
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium text-foreground dark:text-foreground">Select Class *</label>
-                    <Select value={selectedBaseClass} onValueChange={(val) => {
-                      setSelectedBaseClass(val)
-                      setSelectedStream('')
-                      setSelectedClass('')
-                    }}>
-                      <SelectTrigger className="bg-input dark:bg-input text-foreground dark:text-foreground border-border dark:border-border">
-                        <SelectValue placeholder="-- Choose a class --" />
-                      </SelectTrigger>
-                      <SelectContent className="bg-card dark:bg-card border-border dark:border-border">
-                        {/* Standalone classes first */}
-                        {standaloneClasses.map((cls) => (
-                          <SelectItem key={cls.id} value={`standalone_${cls.id}`}>
-                            {cls.name}
-                          </SelectItem>
-                        ))}
-                        {/* Then grouped base classes - sorted with PLAYGROUP/PP first */}
-                        {Object.keys(classGroups)
-                          .sort((a, b) => {
-                            const aOrder = a.toUpperCase().includes('PLAYGROUP') ? 0 : a.toUpperCase().includes('PP1') ? 1 : a.toUpperCase().includes('PP2') ? 2 : 999
-                            const bOrder = b.toUpperCase().includes('PLAYGROUP') ? 0 : b.toUpperCase().includes('PP1') ? 1 : b.toUpperCase().includes('PP2') ? 2 : 999
-                            if (aOrder !== bOrder) return aOrder - bOrder
-                            return a.localeCompare(b)
-                          })
-                          .map((baseClass) => (
-                            <SelectItem key={baseClass} value={baseClass}>
-                              {baseClass} ({classGroups[baseClass].length} streams)
-                            </SelectItem>
-                          ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  
-                  {selectedBaseClass && !selectedBaseClass.startsWith('standalone_') && availableStreams.length > 0 && (
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium text-foreground dark:text-foreground">Select Stream *</label>
-                      <Select value={selectedStream} onValueChange={(val) => {
-                        setSelectedStream(val)
-                        setSelectedClass(val)
-                      }}>
-                        <SelectTrigger className="bg-input dark:bg-input text-foreground dark:text-foreground border-border dark:border-border">
-                          <SelectValue placeholder="-- Choose stream --" />
-                        </SelectTrigger>
-                        <SelectContent className="bg-card dark:bg-card border-border dark:border-border">
-                          {availableStreams.map((cls) => {
-                            const streamName = cls.name.replace(/^(PP\s*\d+|Grade\s+\d+|Form\s+\d+)\s+/i, '')
-                            return (
-                              <SelectItem key={cls.id} value={cls.id}>
-                                {streamName}
-                              </SelectItem>
-                            )
-                          })}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  )}
-                </div>
-              ) : (
+        {isFetchingData && !error ? (
+          <div className="text-center py-8 text-muted-foreground dark:text-muted-foreground">Loading...</div>
+        ) : !error ? (
+          <>
+            {/* Class Selection - with stream grouping if applicable */}
+            {hasStreams ? (
+              <div className={`grid gap-4 ${selectedBaseClass && !selectedBaseClass.startsWith('standalone_') ? 'grid-cols-2' : ''}`}>
                 <div className="space-y-2">
-                  <label className="text-sm font-medium text-foreground dark:text-foreground">Select Class *</label>
-                  <Select value={selectedClass} onValueChange={setSelectedClass}>
-                    <SelectTrigger className="bg-input dark:bg-input text-foreground dark:text-foreground border-border dark:border-border">
+                  <FieldLabel icon={GraduationCap}>Select Class *</FieldLabel>
+                  <Select value={selectedBaseClass} onValueChange={(val) => {
+                    setSelectedBaseClass(val)
+                    setSelectedStream('')
+                    setSelectedClass('')
+                  }}>
+                    <SelectTrigger className={FIELD}>
                       <SelectValue placeholder="-- Choose a class --" />
                     </SelectTrigger>
                     <SelectContent className="bg-card dark:bg-card border-border dark:border-border">
-                      {sortClassesByLevel(classes).map((cls) => (
-                        <SelectItem key={cls.id} value={cls.id}>
+                      {/* Standalone classes first */}
+                      {standaloneClasses.map((cls) => (
+                        <SelectItem key={cls.id} value={`standalone_${cls.id}`}>
                           {cls.name}
                         </SelectItem>
                       ))}
+                      {/* Then grouped base classes - sorted with PLAYGROUP/PP first */}
+                      {Object.keys(classGroups)
+                        .sort((a, b) => {
+                          const aOrder = a.toUpperCase().includes('PLAYGROUP') ? 0 : a.toUpperCase().includes('PP1') ? 1 : a.toUpperCase().includes('PP2') ? 2 : 999
+                          const bOrder = b.toUpperCase().includes('PLAYGROUP') ? 0 : b.toUpperCase().includes('PP1') ? 1 : b.toUpperCase().includes('PP2') ? 2 : 999
+                          if (aOrder !== bOrder) return aOrder - bOrder
+                          return a.localeCompare(b)
+                        })
+                        .map((baseClass) => (
+                          <SelectItem key={baseClass} value={baseClass}>
+                            {baseClass} ({classGroups[baseClass].length} streams)
+                          </SelectItem>
+                        ))}
                     </SelectContent>
                   </Select>
                 </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <label className="text-sm font-medium text-foreground dark:text-foreground">Year *</label>
-                  <Input
-                    type="number"
-                    value={selectedYear}
-                    onChange={(e) => setSelectedYear(e.target.value)}
-                    className="h-10 bg-input dark:bg-input text-foreground dark:text-foreground border-border dark:border-border"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <label className="text-sm font-medium text-foreground dark:text-foreground">Term *</label>
-                  <Select value={selectedTerm} onValueChange={setSelectedTerm}>
-                    <SelectTrigger className="bg-input dark:bg-input text-foreground dark:text-foreground border-border dark:border-border">
-                      <SelectValue placeholder="Select term" />
-                    </SelectTrigger>
-                    <SelectContent className="bg-card dark:bg-card border-border dark:border-border">
-                      {TERMS.map((term) => (
-                        <SelectItem key={term} value={term}>
-                          {term}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+                
+                {selectedBaseClass && !selectedBaseClass.startsWith('standalone_') && availableStreams.length > 0 && (
+                  <div className="space-y-2">
+                    <FieldLabel icon={Users}>Select Stream *</FieldLabel>
+                    <Select value={selectedStream} onValueChange={(val) => {
+                      setSelectedStream(val)
+                      setSelectedClass(val)
+                    }}>
+                      <SelectTrigger className={FIELD}>
+                        <SelectValue placeholder="-- Choose stream --" />
+                      </SelectTrigger>
+                      <SelectContent className="bg-card dark:bg-card border-border dark:border-border">
+                        {availableStreams.map((cls) => {
+                          const streamName = cls.name.replace(/^(PP\s*\d+|Grade\s+\d+|Form\s+\d+)\s+/i, '')
+                          return (
+                            <SelectItem key={cls.id} value={cls.id}>
+                              {streamName}
+                            </SelectItem>
+                          )
+                        })}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
               </div>
-
+            ) : (
               <div className="space-y-2">
-                <label className="text-sm font-medium text-foreground dark:text-foreground">Exam Type *</label>
-                <Select value={selectedExamType} onValueChange={setSelectedExamType}>
-                  <SelectTrigger className="bg-input dark:bg-input text-foreground dark:text-foreground border-border dark:border-border">
-                    <SelectValue placeholder="-- Choose exam type --" />
+                <FieldLabel icon={GraduationCap}>Select Class *</FieldLabel>
+                <Select value={selectedClass} onValueChange={setSelectedClass}>
+                  <SelectTrigger className={FIELD}>
+                    <SelectValue placeholder="-- Choose a class --" />
                   </SelectTrigger>
                   <SelectContent className="bg-card dark:bg-card border-border dark:border-border">
-                    {examTypes.map((type) => (
-                      <SelectItem key={type.id} value={type.id}>
-                        {type.name}
+                    {sortClassesByLevel(classes).map((cls) => (
+                      <SelectItem key={cls.id} value={cls.id}>
+                        {cls.name}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
+            )}
 
-              <Button
-                onClick={handleLogin}
-                disabled={isLoading || !selectedClass || !selectedExamType}
-                className="w-full h-11 bg-primary hover:bg-primary/90 dark:bg-accent dark:hover:bg-accent/90 text-white font-medium rounded-lg"
-              >
-                {isLoading ? 'Please wait...' : 'Continue'}
-              </Button>
-            </>
-          ) : null}
-        </CardContent>
-      </Card>
-    </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <FieldLabel icon={Calendar}>Year *</FieldLabel>
+                <Select value={selectedYear} onValueChange={setSelectedYear}>
+                  <SelectTrigger className={FIELD}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="bg-card dark:bg-card border-border dark:border-border">
+                    {YEARS.map((year) => (
+                      <SelectItem key={year} value={year}>{year}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <FieldLabel icon={ClipboardList}>Term *</FieldLabel>
+                <Select value={selectedTerm} onValueChange={setSelectedTerm}>
+                  <SelectTrigger className={FIELD}>
+                    <SelectValue placeholder="Select term" />
+                  </SelectTrigger>
+                  <SelectContent className="bg-card dark:bg-card border-border dark:border-border">
+                    {TERMS.map((term) => (
+                      <SelectItem key={term} value={term}>
+                        {term}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <FieldLabel icon={FileText}>Exam Type *</FieldLabel>
+              <Select value={selectedExamType} onValueChange={setSelectedExamType}>
+                <SelectTrigger className={FIELD}>
+                  <SelectValue placeholder="-- Choose exam type --" />
+                </SelectTrigger>
+                <SelectContent className="bg-card dark:bg-card border-border dark:border-border">
+                  {examTypes.map((type) => (
+                    <SelectItem key={type.id} value={type.id}>
+                      {type.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <Button
+              onClick={handleLogin}
+              disabled={isLoading || !selectedClass || !selectedExamType}
+              className="h-12 w-full rounded-xl bg-[#0b63ce] text-base font-semibold text-white hover:bg-[#0953ad]"
+            >
+              <ArrowRight className="mr-2 h-5 w-5" aria-hidden="true" />
+              {isLoading ? 'Please wait...' : 'Continue'}
+            </Button>
+          </>
+        ) : null}
+        </div>
+        )}
+      </section>
+    </SchoolLoginShell>
+  )
+}
+
+function FieldLabel({ icon: Icon, children }: { icon: typeof Users; children: ReactNode }) {
+  return (
+    <p className="flex items-center gap-2 text-sm font-medium text-slate-700">
+      <Icon className="h-4 w-4 text-[#06306b]" aria-hidden="true" />
+      {children}
+    </p>
   )
 }
 

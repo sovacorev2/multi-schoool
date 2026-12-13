@@ -5,11 +5,10 @@ export const dynamic = 'force-dynamic'
 import { useState, useEffect } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { SchoolLoginShell, type LoginSchool } from '@/components/school-login-shell'
 import { createClient } from '@/lib/supabase/client'
 import { teacherPinLogin } from '@/app/actions/auth'
-import { Lock, Eye, EyeOff } from 'lucide-react'
+import { ArrowLeft, Lock, Eye, EyeOff } from 'lucide-react'
 
 export default function TeacherPINLogin() {
   const router = useRouter()
@@ -20,6 +19,7 @@ export default function TeacherPINLogin() {
   const [schoolCode, setSchoolCode] = useState<string | null>(null)
   const [schoolId, setSchoolId] = useState<string | null>(null)
   const [schoolName, setSchoolName] = useState<string | null>(null)
+  const [school, setSchool] = useState<LoginSchool | null>(null)
   const [showPin, setShowPin] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -44,7 +44,7 @@ export default function TeacherPINLogin() {
       // Get school ID and name from the school code
       const { data, error } = await supabase
         .from('schools')
-        .select('id, name, code')
+        .select('id, name, code, short_name, logo_url, tagline, primary_color')
         .eq('code', code)
         .eq('feature_pin_management', true)
         .single()
@@ -55,6 +55,7 @@ export default function TeacherPINLogin() {
 
       setSchoolId(data.id)
       setSchoolName(data.name)
+      setSchool(data)
     } catch (err) {
       console.error('[v0] Error fetching school details:', err)
       setError(err instanceof Error ? err.message : 'Could not load school information. Please try again.')
@@ -127,98 +128,73 @@ export default function TeacherPINLogin() {
     }
   }
 
+  if (schoolLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-sky-50">
+        <div className="text-center">
+          <div className="mx-auto mb-4 h-8 w-8 animate-spin rounded-full border-4 border-[#0b63ce] border-t-transparent"></div>
+          <p className="text-slate-600">Loading school information...</p>
+        </div>
+      </div>
+    )
+  }
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center p-4">
-      <Card className="w-full max-w-md">
-        <CardHeader className="bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-t-lg">
-          <div className="flex items-center gap-2 mb-2">
-            <Lock className="w-6 h-6" />
-            <CardTitle>Teacher Portal Login</CardTitle>
+    <SchoolLoginShell school={school ?? { name: 'ShuleTech' }} subtitle="Teacher PIN Login">
+      <section className="rounded-2xl border border-sky-200 bg-white/80 p-5 shadow-sm">
+        {error && (
+          <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+            {error}
           </div>
-          <CardDescription className="text-blue-100">ShuleTech Examination System</CardDescription>
-        </CardHeader>
+        )}
 
-        <CardContent className="pt-6">
-          {error && (
-            <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-800 text-sm">
-              {error}
-            </div>
-          )}
-
-          {schoolLoading ? (
-            <div className="text-center py-8">
-              <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-              <p className="text-gray-600">Loading school information...</p>
-            </div>
-          ) : !schoolId ? (
-            <div className="text-center py-8">
-              <p className="text-red-600">Unable to load school. Please go back and try again.</p>
-            </div>
-          ) : (
-            <>
-              {/* School Info Display */}
-              <div className="mb-6 p-4 bg-blue-50 rounded-lg border border-blue-200">
-                <p className="text-sm text-gray-600 mb-1">Logging in to:</p>
-                <p className="text-lg font-semibold text-blue-900">{schoolName}</p>
-              </div>
-
-              <form onSubmit={handleLogin} className="space-y-4">
-                {/* PIN Input */}
-                <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Your 4-Digit PIN *
+        {!schoolId ? (
+          <p className="py-6 text-center text-red-700">Unable to load school. Please go back and try again.</p>
+        ) : (
+          <form onSubmit={handleLogin} className="space-y-5">
+            <div>
+              <label htmlFor="pin" className="mb-2 flex items-center gap-2 text-sm font-medium text-slate-700">
+                <Lock className="h-4 w-4 text-[#06306b]" aria-hidden="true" />
+                Your 4-digit PIN *
               </label>
               <div className="relative">
                 <input
+                  id="pin"
                   type={showPin ? 'text' : 'password'}
                   value={pin}
                   onChange={(e) => setPin(e.target.value.slice(0, 4))}
                   placeholder="0000"
                   maxLength={4}
                   inputMode="numeric"
-                  className="w-full px-3 py-2 pr-10 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-center text-2xl letter-spacing font-mono"
+                  autoComplete="off"
+                  className="h-14 w-full rounded-xl border border-sky-200 bg-sky-50 px-12 text-center font-mono text-2xl tracking-[0.5em] text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0b63ce]"
                   disabled={isLoading}
                 />
                 <button
                   type="button"
                   onClick={() => setShowPin(!showPin)}
-                  className="absolute right-3 top-2.5 text-gray-600 hover:text-gray-900"
+                  aria-label={showPin ? 'Hide PIN' : 'Show PIN'}
+                  className="absolute right-2 top-2 flex h-10 w-10 items-center justify-center text-slate-600 hover:text-slate-900"
                 >
-                  {showPin ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                  {showPin ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
                 </button>
               </div>
-              <p className="text-xs text-gray-500 mt-1">Check your email for your PIN</p>
             </div>
-
-                {/* Submit Button */}
-                <Button type="submit" className="w-full" disabled={isLoading} size="lg">
-                  {isLoading ? 'Logging in...' : 'Login'}
-                </Button>
-              </form>
-
-              {/* Help Text */}
-              <div className="mt-6 p-4 bg-blue-50 rounded-lg border border-blue-200">
-                <h4 className="text-sm font-medium text-blue-900 mb-2">How to login:</h4>
-                <ul className="text-xs text-blue-800 space-y-1">
-                  <li>✓ Enter your 4-digit PIN</li>
-                  <li>✓ Access all your assigned classes directly</li>
-                  <li>✓ Marks autosave as you enter them</li>
-                </ul>
-              </div>
-            </>
-          )}
-
-          {/* Forgot PIN */}
-          <div className="mt-4 text-center">
-            <p className="text-xs text-gray-600">
-              Forgot your PIN?{' '}
-              <a href="#" className="text-blue-600 hover:underline">
-                Contact your school administrator
-              </a>
-            </p>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+            <Button type="submit" disabled={isLoading} className="h-12 w-full rounded-xl bg-[#0b63ce] text-base font-semibold text-white hover:bg-[#0953ad]">
+              {isLoading ? 'Logging in...' : 'Log in'}
+            </Button>
+          </form>
+        )}
+        <p className="mt-4 text-center text-sm text-slate-600">Forgot your PIN? Ask your school administrator.</p>
+      </section>
+      <button
+        type="button"
+        onClick={() => router.push(searchParams.get('school') ? `/?school=${encodeURIComponent(searchParams.get('school') as string)}` : '/')}
+        className="mx-auto mt-5 flex items-center gap-2 py-2 text-sm font-medium text-[#0b63ce] hover:underline"
+      >
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+        Back
+      </button>
+    </SchoolLoginShell>
   )
 }
