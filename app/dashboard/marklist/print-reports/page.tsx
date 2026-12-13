@@ -85,7 +85,7 @@ export default function PrintReportsPage() {
         // Fetch subjects for the specific class
         const { data: subjectsData } = await supabase
           .from('subjects')
-          .select('id, name, class_id')
+          .select('id, name, class_id, standard_code')
           .eq('class_id', classId)
           .order('sort_order')
           .order('name')

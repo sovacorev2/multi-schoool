@@ -37,6 +37,8 @@ import { Label } from '@/components/ui/label'
 import { ReportStareheStyle } from '@/components/report-starehe-style'
 import { GeneralReport } from '@/components/general-report'
 import { CombinedExams } from '@/components/combined-exams'
+import { PathwayRankings } from '@/components/pathway-rankings'
+import { hasPathways } from '@/lib/pathway-rankings'
 import { GenderFilter } from '@/components/gender-filter'
 import { genderNote, matchesGender, type GenderChoice } from '@/lib/gender'
 import { FloatingAnalysisButton } from '@/components/floating-analysis-button'
@@ -246,7 +248,7 @@ export default function MarklistPage() {
       const classId = currentClass.id
       const [sessionsData, subjectsData, learnersData] = await Promise.all([
         cachedFetch(`sessions:${classId}`, () => supabase.from('sessions').select('id, class_id, school_id, exam_type_id, term, year, is_locked, deadline_datetime, exam_types(id, name, display_order)').eq('class_id', classId).then(r => r.data ?? []), TTL.SHORT),
-        cachedFetch(`subjects:${classId}`, () => supabase.from('subjects').select('id, name, class_id').eq('class_id', classId).order('sort_order').order('name').then(r => r.data ?? []), TTL.STATIC),
+        cachedFetch(`subjects:${classId}`, () => supabase.from('subjects').select(SUBJECT_COLUMNS).eq('class_id', classId).order('sort_order').order('name').then(r => r.data ?? []), TTL.STATIC),
         fetchClassRoster(supabase, classId),
       ])
       // Wrap in response-shaped objects so existing destructuring still works
@@ -2595,6 +2597,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                   <TabsTrigger value="subject-performance" className="text-xs sm:text-sm">Subject Analysis</TabsTrigger>
                   <TabsTrigger value="exam-comparison" className="text-xs sm:text-sm">Comparison</TabsTrigger>
                   <TabsTrigger value="combined-exams" className="text-xs sm:text-sm">Combined Exams</TabsTrigger>
+                  {hasPathways(currentClass?.name) && <TabsTrigger value="pathways" className="text-xs sm:text-sm">Pathways</TabsTrigger>}
                   <TabsTrigger value="stream-comparison" className="text-xs sm:text-sm">Stream Analysis</TabsTrigger>
                   <TabsTrigger value="school-performance" className="text-xs sm:text-sm">School Analysis</TabsTrigger>
                 </TabsList>
@@ -3283,6 +3286,18 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
             <TabsContent value="combined-exams">
               {currentClass && currentSchool && selectedSession && (
                 <CombinedExams
+                  currentClass={currentClass}
+                  school={currentSchool}
+                  sessions={sessions}
+                  selected={selectedSession}
+                  attemptPrint={attemptPrint}
+                />
+              )}
+            </TabsContent>
+
+            <TabsContent value="pathways">
+              {currentClass && currentSchool && selectedSession && hasPathways(currentClass.name) && (
+                <PathwayRankings
                   currentClass={currentClass}
                   school={currentSchool}
                   sessions={sessions}

@@ -3,7 +3,8 @@
  * Defines subject categories and point allocations for pathway analysis
  */
 
-import { learningAreasForSubject } from '@/lib/national-exams'
+import { learningAreasForSubject } from './national-exams.ts'
+import { OTHER } from './standard-subjects.ts'
 
 export type PathwayName = 'STEM' | 'Social Sciences' | 'Arts & Sports'
 
@@ -90,6 +91,19 @@ export const PATHWAYS: PathwayConfig[] = [
   },
 ]
 
+// Standard subject (lib/standard-subjects.ts) to KJSEA learning areas, where
+// the two codes differ. The rest are the same or are not in a pathway.
+const AREAS: Record<string, string[]> = {
+  SCI: ['ISC'], CA: ['CAS'], SST_REL: ['SST', 'REL'], SCI_AGN: ['ISC', 'AGN'], CA_SST_REL: ['CAS', 'SST', 'REL'],
+}
+
+/** The learning areas a subject counts for: what the school confirmed, else its name. */
+export function pathwayAreas(subject: { name: string; standard_code?: string | null }): string[] {
+  const code = subject.standard_code
+  if (!code) return learningAreasForSubject('KJSEA', subject.name)
+  return code === OTHER ? [] : AREAS[code] ?? [code]
+}
+
 /**
  * Calculate pathway scores for a learner. Subject names are matched with the
  * same rules as KJSEA entry (P/TECH, AGR/NU, SST/RE...). A subject with no
@@ -100,13 +114,13 @@ export const PATHWAYS: PathwayConfig[] = [
  */
 export function calculatePathwayScores(
   marks: Record<string, number | null>,
-  subjects: Array<{ id: string; name: string }>
+  subjects: Array<{ id: string; name: string; standard_code?: string | null }>
 ): PathwayScore[] {
   const marksByArea = new Map<string, number[]>()
   for (const subject of subjects) {
     const mark = marks[subject.id]
     if (mark === null || mark === undefined) continue
-    for (const area of learningAreasForSubject('KJSEA', subject.name)) {
+    for (const area of pathwayAreas(subject)) {
       marksByArea.set(area, [...(marksByArea.get(area) ?? []), Number(mark)])
     }
   }

@@ -161,8 +161,10 @@ export default function SchoolSubjectsPage() {
 
   return (
     <div className="space-y-6">
-      {error && <Alert variant="destructive"><AlertCircle className="h-4 w-4" /><AlertDescription>{error}</AlertDescription></Alert>}
-      {notice && <Alert><CheckCircle2 className="h-4 w-4" /><AlertDescription>{notice}</AlertDescription></Alert>}
+      <div className="sticky top-2 z-20 space-y-2 empty:hidden" role="status">
+      {error && <Alert variant="destructive" className="bg-white shadow"><AlertCircle className="h-4 w-4" /><AlertDescription>{error}</AlertDescription></Alert>}
+      {notice && <Alert className="bg-white shadow"><CheckCircle2 className="h-4 w-4" /><AlertDescription>{notice}</AlertDescription></Alert>}
+      </div>
 
       {data && !level && (
         <Card><CardContent className="p-6 text-gray-600">No class has a subject yet. Open a class and add its subjects first.</CardContent></Card>

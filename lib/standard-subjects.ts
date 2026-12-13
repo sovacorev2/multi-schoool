@@ -253,7 +253,7 @@ export function subjectsByLevel(classes: { id: string; name: string }[], rows: S
       level,
       spellings: [...byName].map(([name, members]) => ({
         name,
-        classIds: [...new Set(members.map((m) => m.class_id))],
+        classIds: classes.filter((c) => members.some((m) => m.class_id === c.id)).map((c) => c.id),
         code: members.every((m) => m.standard_code === members[0].standard_code) ? members[0].standard_code ?? null : null,
         suggested: suggestCode(name),
       })).sort((a, b) => a.name.localeCompare(b.name)),

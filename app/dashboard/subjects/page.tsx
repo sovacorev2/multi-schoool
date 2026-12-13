@@ -178,7 +178,7 @@ export default function SubjectsPage() {
         <p className="text-gray-600 mt-2">Add and manage subjects for {currentClass?.name}</p>
         
         {/* PIN Teacher Info */}
-        {pinManagementEnabled && (
+        {pinManagementEnabled && !isAdminBypass && !isClassTeacher && (
           <div className="mt-4 p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-600 rounded-lg">
             <p className="text-sm text-blue-800">
               <span className="font-semibold">Subject Restrictions Active:</span> You can only edit and manage subjects you are assigned to teach.

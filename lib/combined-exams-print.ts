@@ -11,11 +11,11 @@ export const short = (n: number | null | undefined) => (n === null || n === unde
 
 export const signed = (n: number | null) => (n === null ? '-' : n > 0 ? `+${short(n)}` : short(n))
 
-const esc = (v: unknown) =>
+export const esc = (v: unknown) =>
   String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
 // A cell starting with one of these would run as a formula in Excel.
-const cell = (v: unknown) => {
+export const cell = (v: unknown) => {
   const text = String(v ?? '')
   const safe = typeof v === 'string' && /^[=+\-@\t\r]/.test(text) && Number.isNaN(Number(text)) && text !== '-' ? `'${text}` : text
   return `"${safe.replace(/"/g, '""')}"`

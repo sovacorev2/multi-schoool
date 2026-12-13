@@ -3,131 +3,27 @@
 // Analysis > Combined Exams: the average of two or more exams, for one class
 // or the whole grade. The rules are in lib/combined-exams.ts.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { Download, Layers, Printer } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Checkbox } from '@/components/ui/checkbox'
 import { GenderFilter } from '@/components/gender-filter'
-import { createClient } from '@/lib/supabase/client'
-import { cachedFetch, TTL } from '@/lib/query-cache'
-import { fetchAllRows } from '@/lib/fetch-all-rows'
-import { genderNote, type GenderChoice } from '@/lib/gender'
-import { getGradeName } from '@/lib/grade-ranking'
-import { fetchMarkedOutsiders } from '@/lib/session-learners'
-import {
-  classesInGrade, combineExams, examsOf, movers, type CombinedInput, type CombinedLearner, type CombinedRow, type ExamSession,
-} from '@/lib/combined-exams'
-import { SUBJECT_COLUMNS, type SubjectRow } from '@/lib/standard-subjects'
+import { downloadCsv, GradeExamsChoice, printHtml, Stat, Td, Th, useGradeExams, type GradeExamsProps } from '@/components/grade-exams'
+import { genderNote } from '@/lib/gender'
+import { combineExams, movers, type CombinedRow } from '@/lib/combined-exams'
 import { combinedExamsCsv, combinedExamsHtml, examLabel, PARTIAL_NOTE, short, signed } from '@/lib/combined-exams-print'
 
-type Loaded = Pick<CombinedInput, 'classes' | 'sessions' | 'subjects' | 'learners' | 'marks'> & { keys: string }
-
-async function loadGrade(schoolId: string, className: string, year: number, examKeys: string[]): Promise<Loaded> {
-  const supabase = createClient()
-  const schoolClasses = await cachedFetch(
-    `classes:${schoolId}`,
-    () => supabase.from('classes_public').select('id, name, school_id, display_order').eq('school_id', schoolId).order('display_order').then((r: any) => r.data ?? []),
-    TTL.STATIC,
-  )
-  const classes = classesInGrade(schoolClasses as { id: string; name: string }[], getGradeName(className))
-  const classIds = classes.map((c) => c.id)
-  const [allSessions, subjects, listed] = await Promise.all([
-    fetchAllRows<ExamSession>((from, to) =>
-      supabase.from('sessions').select('id, class_id, exam_type_id, term, year, exam_types(name, display_order)')
-        .in('class_id', classIds).eq('year', year).order('id').range(from, to) as any),
-    fetchAllRows<SubjectRow>((from, to) =>
-      supabase.from('subjects').select(SUBJECT_COLUMNS).in('class_id', classIds).order('id').range(from, to)),
-    fetchAllRows<CombinedLearner>((from, to) =>
-      supabase.from('learners').select('id, name, class_id, gender, status, class_since_year').in('class_id', classIds).order('id').range(from, to)),
-  ])
-  const chosen = new Set(examKeys)
-  const sessions = allSessions.filter((s) => examsOf([s]).some((e) => chosen.has(e.key)))
-  const sessionIds = sessions.map((s) => s.id)
-  const marks = sessionIds.length === 0 ? [] : await fetchAllRows<CombinedInput['marks'][number]>((from, to) =>
-    supabase.from('marks').select('session_id, learner_id, subject_id, score').in('session_id', sessionIds).order('id').range(from, to))
-  // Learners who sat these exams and have since moved up, completed or left.
-  const outsiders = await fetchMarkedOutsiders(supabase, listed, marks)
-  return { keys: examKeys.join(), classes, sessions, subjects, learners: [...listed, ...outsiders], marks }
-}
-
-interface Props {
-  currentClass: { id: string; name: string }
-  school: { id: string; name: string }
-  /** The exams of this class. */
-  sessions: ExamSession[]
-  /** The exam chosen at the top of the page. */
-  selected: { term: string; year: number }
-  /** Asks for the admin password first, like the other printouts. */
-  attemptPrint: (action: () => void, label?: string) => void
-}
-
-export function CombinedExams({ currentClass, school, sessions, selected, attemptPrint }: Props) {
-  const exams = useMemo(() => examsOf(sessions.filter((s) => s.year === selected.year)), [sessions, selected.year])
-  const [picked, setPicked] = useState<string[]>([])
-  const [wholeGrade, setWholeGrade] = useState(false)
-  const [gender, setGender] = useState<GenderChoice>('all')
-  const [loaded, setLoaded] = useState<Loaded | null>(null)
-  const [failed, setFailed] = useState(false)
-  const [attempt, setAttempt] = useState(0)
-
-  // Start with the exams of the chosen term, or of the year if there is only one.
-  useEffect(() => {
-    const term = exams.filter((e) => e.term === selected.term)
-    setPicked((term.length > 1 ? term : exams).map((e) => e.key))
-  }, [exams, selected.term])
-
-  const chosen = useMemo(() => exams.filter((e) => picked.includes(e.key)), [exams, picked])
-  const keys = chosen.map((e) => e.key).join()
-
-  useEffect(() => {
-    if (chosen.length < 2) return
-    let current = true
-    setFailed(false)
-    loadGrade(school.id, currentClass.name, selected.year, chosen.map((e) => e.key))
-      .then((data) => { if (current) setLoaded(data) })
-      .catch((e) => {
-        console.error('[combined-exams]', e)
-        if (current) setFailed(true)
-      })
-    return () => { current = false }
-    // `keys` stands for `chosen`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keys, school.id, currentClass.name, selected.year, attempt])
-
+export function CombinedExams({ currentClass, school, sessions, selected, attemptPrint }: GradeExamsProps) {
+  const choice = useGradeExams({ currentClass, school, sessions, selected, atLeast: 2 })
+  const { exams, chosen, loaded, failed, retry, wholeGrade, gender, setGender, group, scope } = choice
   const result = useMemo(
-    () => loaded && loaded.keys === keys && chosen.length > 1
-      ? combineExams({ ...loaded, exams: chosen, classId: wholeGrade ? null : currentClass.id, schoolName: school.name, gender })
-      : null,
-    [loaded, keys, chosen, wholeGrade, currentClass.id, school.name, gender],
+    () => loaded && combineExams({ ...loaded, exams: chosen, classId: wholeGrade ? null : currentClass.id, schoolName: school.name, gender }),
+    [loaded, chosen, wholeGrade, currentClass.id, school.name, gender],
   )
-
-  const streams = loaded?.classes.length ?? 1
-  const gradeName = getGradeName(currentClass.name)
-  const group = wholeGrade ? `${gradeName} (all streams)` : currentClass.name
-  const scope = gender === 'all' ? group : `${group}, ${genderNote(gender)}`
   const unit = result?.pointsEntry ? '' : '%'
 
-  const print = () => {
-    if (!result) return
-    const page = window.open('', '_blank')
-    if (!page) { alert('Please allow popups to print'); return }
-    page.document.write(combinedExamsHtml(result, { school: school.name, scope, showClass: wholeGrade }))
-    page.document.close()
-    page.focus()
-    setTimeout(() => page.print(), 300)
-  }
-
-  const download = () => {
-    if (!result) return
-    // The mark at the start makes Excel read accents correctly.
-    const url = URL.createObjectURL(new Blob(['﻿', combinedExamsCsv(result, wholeGrade)], { type: 'text/csv;charset=utf-8;' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `${scope} combined exams ${selected.year}.csv`.replace(/[^\w.() -]+/g, '_')
-    link.click()
-    URL.revokeObjectURL(url)
-  }
+  const print = () => { if (result) printHtml(combinedExamsHtml(result, { school: school.name, scope, showClass: wholeGrade })) }
+  const download = () => { if (result) downloadCsv(combinedExamsCsv(result, wholeGrade), `${scope} combined exams ${selected.year}`) }
 
   return (
     <Card>
@@ -141,28 +37,7 @@ export function CombinedExams({ currentClass, school, sessions, selected, attemp
             </div>
           )}
         </div>
-        {exams.length > 1 && (
-          <fieldset>
-            <legend className="mb-2 text-sm font-medium">Tick the {selected.year} exams to average. Each one counts equally.</legend>
-            <div className="flex flex-wrap gap-2">
-              {exams.map((e) => (
-                <label key={e.key} className="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm">
-                  <Checkbox
-                    checked={picked.includes(e.key)}
-                    onCheckedChange={(on) => setPicked((p) => (on === true ? [...p, e.key] : p.filter((k) => k !== e.key)))}
-                  />
-                  {examLabel(e)}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        )}
-        {streams > 1 && (
-          <div className="flex gap-2" role="group" aria-label="Learners to show">
-            <Button size="sm" variant={wholeGrade ? 'outline' : 'default'} aria-pressed={!wholeGrade} onClick={() => setWholeGrade(false)}>{currentClass.name}</Button>
-            <Button size="sm" variant={wholeGrade ? 'default' : 'outline'} aria-pressed={wholeGrade} onClick={() => setWholeGrade(true)}>Whole {gradeName}</Button>
-          </div>
-        )}
+        <GradeExamsChoice choice={choice} className={currentClass.name} title={`Tick the ${selected.year} exams to average. Each one counts equally.`} />
         {result && <GenderFilter learners={result.listed} value={gender} onChange={setGender} note={`Positions are still out of all of ${group}.`} />}
       </CardHeader>
       <CardContent className="space-y-6">
@@ -173,7 +48,7 @@ export function CombinedExams({ currentClass, school, sessions, selected, attemp
         ) : failed ? (
           <div className="py-8 text-center" role="alert">
             <p className="mb-3 text-red-700">The marks could not be loaded. Check the internet connection and try again.</p>
-            <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
+            <Button size="sm" onClick={retry}>Try again</Button>
           </div>
         ) : !result ? (
           <p className="py-8 text-center text-gray-600" role="status">Loading marks...</p>
@@ -294,22 +169,4 @@ function Movers({ rows, showClass }: { rows: CombinedRow[]; showClass: boolean }
 function Change({ row }: { row: CombinedRow }) {
   const color = !row.change ? 'text-gray-600' : row.change > 0 ? 'text-green-700' : 'text-red-700'
   return <span className={`font-medium ${color}`}>{signed(row.change)}</span>
-}
-
-function Stat({ label, value, note, strong }: { label: string; value: string; note: string; strong?: boolean }) {
-  return (
-    <div className={`rounded-lg border p-3 ${strong ? 'border-blue-300 bg-blue-50' : ''}`}>
-      <p className="text-sm text-gray-600">{label}</p>
-      <p className="text-2xl font-bold text-gray-900">{value}</p>
-      <p className="text-xs text-gray-600">{note}</p>
-    </div>
-  )
-}
-
-function Th({ children, center }: { children: React.ReactNode; center?: boolean }) {
-  return <th scope="col" className={`border border-gray-300 px-2 py-2 align-bottom ${center ? 'text-center' : ''}`}>{children}</th>
-}
-
-function Td({ children, center }: { children: React.ReactNode; center?: boolean }) {
-  return <td className={`border border-gray-300 px-2 py-1.5 ${center ? 'text-center' : ''}`}>{children}</td>
 }
