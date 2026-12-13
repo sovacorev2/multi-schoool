@@ -3,6 +3,9 @@
 import { createClient } from '@/lib/supabase/server'
 import { getClassAccess, getIdentity, isUuid, logActivity, superAdminActor } from '@/lib/server/access'
 import { currentSchoolYear } from '@/lib/server/school-year'
+import { loadClassPromotions } from '@/lib/server/promotions'
+import { sortClassesByLevel } from '@/lib/class-sort-utils'
+import { pendingClasses, pendingText, type PendingClass } from '@/lib/promotion'
 import { canStartYear, looksWronglyDated, promotionYear } from '@/lib/school-year'
 
 const LOGIN_AGAIN = 'Please log in as the school admin again.'
@@ -15,17 +18,15 @@ async function adminActor(schoolId: string): Promise<string | null> {
   return null
 }
 
-async function hasPromoted(schoolId: string, academicYear: number): Promise<boolean | null> {
-  const supabase = await createClient()
-  const { data, error } = await supabase
-    .from('promotion_batches')
-    .select('id')
-    .eq('school_id', schoolId)
-    .eq('kind', 'promotion')
-    .eq('academic_year', academicYear)
-    .is('undone_at', null)
-    .limit(1)
-  return error ? null : (data || []).length > 0
+/** Classes not promoted at the end of `academicYear`, or null when that cannot be checked. */
+async function notPromoted(schoolId: string, academicYear: number): Promise<PendingClass[] | null> {
+  try {
+    const { classes } = await loadClassPromotions(await createClient(), schoolId, academicYear)
+    return pendingClasses(sortClassesByLevel(classes))
+  } catch (err) {
+    console.error('[notPromoted]', err)
+    return null
+  }
 }
 
 export interface SchoolYearStatus {
@@ -33,17 +34,17 @@ export interface SchoolYearStatus {
   next: number
   /** the date allows starting `next` */
   canStart: boolean
-  /** learners were promoted at the end of `current` */
-  promoted: boolean
+  /** classes whose learners were not promoted at the end of `current` */
+  pending: PendingClass[]
 }
 
 export async function getSchoolYearStatus(schoolId: string): Promise<SchoolYearStatus | null> {
   if (!(await adminActor(schoolId))) return null
   const current = await currentSchoolYear(schoolId)
   if (current === null) return null
-  const promoted = await hasPromoted(schoolId, current)
-  if (promoted === null) return null
-  return { current, next: current + 1, canStart: canStartYear(current + 1), promoted }
+  const pending = await notPromoted(schoolId, current)
+  if (pending === null) return null
+  return { current, next: current + 1, canStart: canStartYear(current + 1), pending }
 }
 
 /** The years this login may create exams for in the class, newest first. */
@@ -58,7 +59,7 @@ export async function getExamYears(classId: string): Promise<number[] | null> {
 
 /**
  * Open the next school year: from then on teachers can create its exams.
- * Nothing is moved or deleted. Without a promotion the admin has to say so,
+ * Nothing is moved or deleted. With classes not promoted the admin has to say so,
  * because new marks would go in under the learners' old classes.
  */
 export async function startSchoolYear(
@@ -74,9 +75,9 @@ export async function startSchoolYear(
   if (year !== current + 1) return { success: false, error: `The next school year to start is ${current + 1}` }
   if (!canStartYear(year)) return { success: false, error: `${year} can be started from October ${year - 1}` }
 
-  const promoted = await hasPromoted(schoolId, current)
-  if (promoted === null) return { success: false, error: 'Could not check the promotions. Please try again.' }
-  if (!promoted && withoutPromotion !== true) return { success: false, error: `Promote the learners at the end of ${current} first` }
+  const pending = await notPromoted(schoolId, current)
+  if (pending === null) return { success: false, error: 'Could not check the promotions. Please try again.' }
+  if (pending.length > 0 && withoutPromotion !== true) return { success: false, error: `Not promoted yet: ${pendingText(pending)}. Promote them first.` }
 
   const supabase = await createClient()
   const { error } = await supabase.from('school_years').insert({ school_id: schoolId, year, started_by: actor })
@@ -86,7 +87,7 @@ export async function startSchoolYear(
     return { success: false, error: `Could not start ${year}. Please try again.` }
   }
   if (!error) {
-    await logActivity({ schoolId, action: 'school_year_started', details: `Started school year ${year}${promoted ? '' : ' without promoting learners'}`, actor })
+    await logActivity({ schoolId, action: 'school_year_started', details: `Started school year ${year}${pending.length === 0 ? '' : `. Not promoted: ${pendingText(pending)}`}`, actor })
   }
   return { success: true }
 }
@@ -110,7 +111,8 @@ export interface YearChecklist {
   /** the year being closed */
   year: number
   currentYear: number
-  promoted: boolean
+  /** classes not promoted at the end of `year` */
+  pending: PendingClass[]
   examCount: number
   openExamCount: number
   incomplete: IncompleteExam[]
@@ -146,13 +148,13 @@ export async function getYearChecklist(schoolId: string): Promise<{ ok: true; da
     if (!data || data.length < 1000) break
   }
 
-  const [currentYear, promoted, progress, started] = await Promise.all([
+  const [currentYear, pending, progress, started] = await Promise.all([
     currentSchoolYear(schoolId),
-    hasPromoted(schoolId, year),
+    notPromoted(schoolId, year),
     supabase.rpc('school_exam_progress', { p_school_id: schoolId, p_year: year }).range(0, 999),
     supabase.from('school_years').select('year, started_at').eq('school_id', schoolId),
   ])
-  if (currentYear === null || promoted === null || progress.error || started.error) {
+  if (currentYear === null || pending === null || progress.error || started.error) {
     console.error('[getYearChecklist]', progress.error?.message || started.error?.message || 'school year')
     return failed
   }
@@ -176,7 +178,7 @@ export async function getYearChecklist(schoolId: string): Promise<{ ok: true; da
   return {
     ok: true,
     data: {
-      year, currentYear, promoted,
+      year, currentYear, pending,
       examCount: closing.length,
       openExamCount: closing.filter((s) => !s.is_locked).length,
       incomplete: incomplete.sort(byClass),

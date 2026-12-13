@@ -348,14 +348,13 @@ export default function SuperAdminPage() {
     school.code.toLowerCase().includes(searchTerm.toLowerCase())
   )
 
+  // The switches shown for a school, in page order
   const getFeatureCount = (school: School) => {
-    let count = 0
-    if (school.feature_report_cards) count++
-    if (school.feature_whatsapp_reports) count++
-    if (school.feature_certificates) count++
-    if (school.feature_bulk_sms) count++
-    if (school.feature_pin_management) count++
-    return count
+    const switches = [
+      school.feature_report_cards, school.feature_whatsapp_reports, school.feature_certificates, school.feature_bulk_sms,
+      school.feature_pin_management, school.feature_timetabling, school.feature_exam_hub, school.feature_parent_portal,
+    ]
+    return `${switches.filter(Boolean).length}/${switches.length}`
   }
 
   if (!session) return <SuperAdminLogin onLogin={setSession} />
@@ -621,7 +620,7 @@ export default function SuperAdminPage() {
                           {school.is_active ? 'UNLOCKED' : 'LOCKED'}
                         </span>
                         <span className="text-gray-400">|</span>
-                        <span>{getFeatureCount(school)}/5 features</span>
+                        <span>{getFeatureCount(school)} features</span>
                       </div>
                     </div>
                   </div>

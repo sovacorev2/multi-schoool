@@ -7,6 +7,7 @@ import Link from 'next/link'
 import { AlertCircle, CheckCircle2, Circle, Loader2, Lock } from 'lucide-react'
 import { useSchool } from '@/lib/school-context'
 import { correctExamYear, getYearChecklist, lockYearExams, type YearChecklist, type YearExam } from '@/app/actions/school-year'
+import { PromotionList } from '@/components/promotion-list'
 import { StartSchoolYear } from '@/components/start-school-year'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -126,12 +127,13 @@ export default function NewSchoolYearPage() {
 
           <Card>
             <CardHeader>
-              <StepTitle n={2} done={data.promoted}>Promote learners</StepTitle>
+              <StepTitle n={2} done={data.pending.length === 0}>Promote learners</StepTitle>
               <CardDescription>
-                {data.promoted ? `Learners were promoted at the end of ${data.year}.` : `Move every learner to their ${data.year + 1} class.`}{' '}
-                <Link href="/admin-portal/promotions" className="font-medium text-blue-700 underline">Open Promotions</Link>
+                {data.pending.length === 0 ? `Every class was promoted at the end of ${data.year}.` : `Move every learner to their ${data.year + 1} class, one class at a time or all together.`}{' '}
+                <Link href="/admin-portal/promotions" className="font-medium text-blue-700 underline">{data.pending.length === 0 ? 'See or undo promotions' : 'Open Promotions'}</Link>
               </CardDescription>
             </CardHeader>
+            {data.pending.length > 0 && <CardContent><PromotionList schoolId={schoolId} pendingOnly onPromoted={load} /></CardContent>}
           </Card>
 
           <Card>
@@ -157,7 +159,7 @@ export default function NewSchoolYearPage() {
               {data.currentYear > data.year ? <CheckCircle2 className="w-5 h-5 text-emerald-600" aria-label="Done" /> : <Circle className="w-5 h-5 text-gray-400" aria-label="To do" />}
               4. Start {data.year + 1}
             </p>
-            <StartSchoolYear schoolId={schoolId} onStarted={load} />
+            <StartSchoolYear key={data.pending.map((c) => c.name).join()} schoolId={schoolId} onStarted={load} showClasses={false} />
           </div>
 
           {data.wronglyDated.length > 0 && (

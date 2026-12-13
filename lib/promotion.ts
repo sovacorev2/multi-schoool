@@ -1,6 +1,8 @@
 // End-of-year promotion helpers and the "who belongs in this exam" rule.
 // Pure functions: safe in the browser and on the server.
 
+import { alreadyPlaced } from './school-year.ts'
+
 export const COMPLETED = 'COMPLETED' as const
 
 interface Step {
@@ -89,4 +91,62 @@ export function sessionRoster<T extends RosterLearner & { name?: string }>(
 /** Current learners of a class (lists, counts, marks entry for new exams). */
 export function isActiveLearner(l: { status?: string | null }): boolean {
   return !l.status || l.status === 'active'
+}
+
+export interface PromotionLearner {
+  id: string
+  name: string
+  admission_number: string | null
+  class_id: string
+  class_since_year: number | null
+}
+
+export interface ClassPromotion {
+  id: string
+  name: string
+  /** learners of this class were moved up (or completed) at the end of the year */
+  promoted: boolean
+  /** learners with no class yet for the next year; in a promoted class, the ones kept back */
+  learners: { id: string; name: string; admission_number: string | null }[]
+}
+
+/**
+ * Promotion state of every class at the end of `year`. One promoted class says
+ * nothing about the others, so each class is judged by its own moves.
+ */
+export function classPromotions(
+  classes: { id: string; name: string }[],
+  learners: PromotionLearner[],
+  promotedFrom: Set<string>,
+  year: number,
+): { classes: ClassPromotion[]; placed: number } {
+  let placed = 0
+  const byClass = new Map<string, ClassPromotion['learners']>()
+  for (const l of learners) {
+    if (alreadyPlaced(l, year)) { placed++; continue }
+    const list = byClass.get(l.class_id) || []
+    list.push({ id: l.id, name: l.name, admission_number: l.admission_number })
+    byClass.set(l.class_id, list)
+  }
+  return {
+    placed,
+    classes: classes.map((c) => ({
+      id: c.id,
+      name: c.name,
+      promoted: promotedFrom.has(c.id),
+      learners: (byClass.get(c.id) || []).sort((a, b) => a.name.localeCompare(b.name)),
+    })),
+  }
+}
+
+export interface PendingClass { name: string; learners: number }
+
+/** Classes whose learners still have no class for the next year. */
+export function pendingClasses(classes: ClassPromotion[]): PendingClass[] {
+  return classes.filter((c) => !c.promoted && c.learners.length > 0).map((c) => ({ name: c.name, learners: c.learners.length }))
+}
+
+/** "Grade 1 (32), Grade 2 (40)" */
+export function pendingText(pending: PendingClass[]): string {
+  return pending.map((c) => `${c.name} (${c.learners})`).join(', ')
 }

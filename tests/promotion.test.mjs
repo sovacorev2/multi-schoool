@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { suggestNextClass, belongsToSession, sessionRoster, COMPLETED } from '../lib/promotion.ts'
+import { suggestNextClass, belongsToSession, sessionRoster, COMPLETED, classPromotions, pendingClasses, pendingText } from '../lib/promotion.ts'
 
 const school = ['Playgroup', 'PP1', 'PP2', 'Grade 1', 'Grade 6', 'Grade 7 East', 'Grade 7 West', 'Grade 8 East', 'Grade 8 West', 'Grade 9']
 
@@ -40,4 +40,29 @@ test('roster adds marked learners who moved out, sorted, no duplicates', () => {
     new Set(['a', 'b']),
   )
   assert.deepEqual(roster.map((l) => l.id), ['a', 'b'])
+})
+
+const year = 2026
+const kids = (classId, n, since = null) => Array.from({ length: n }, (_, i) => ({ id: `${classId}-${since}-${i}`, name: `L${i}`, admission_number: null, class_id: classId, class_since_year: since }))
+const classes = [{ id: 'g1', name: 'Grade 1' }, { id: 'g2', name: 'Grade 2' }, { id: 'g3', name: 'Grade 3' }, { id: 'g9', name: 'Grade 9' }]
+
+test('one promoted class does not count for the whole school', () => {
+  // Grade 2 went up to Grade 3; nobody else moved
+  const { classes: state, placed } = classPromotions(classes, [...kids('g1', 3), ...kids('g3', 2), ...kids('g3', 4, 2027)], new Set(['g2']), year)
+  assert.equal(placed, 4)
+  assert.deepEqual(pendingClasses(state), [{ name: 'Grade 1', learners: 3 }, { name: 'Grade 3', learners: 2 }])
+  assert.equal(pendingText(pendingClasses(state)), 'Grade 1 (3), Grade 3 (2)')
+})
+
+test('learners kept back do not make a promoted class pending; empty classes are not pending', () => {
+  const { classes: state } = classPromotions(classes, kids('g1', 1), new Set(['g1']), year)
+  assert.equal(state[0].promoted, true)
+  assert.equal(state[0].learners.length, 1)
+  assert.deepEqual(pendingClasses(state), [])
+})
+
+test('a promotion of an earlier year does not count for this one', () => {
+  const { classes: state, placed } = classPromotions(classes, kids('g2', 2, 2026), new Set(), year)
+  assert.equal(placed, 0)
+  assert.deepEqual(pendingClasses(state), [{ name: 'Grade 2', learners: 2 }])
 })

@@ -2,7 +2,9 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { getIdentity, isUuid, logActivity, superAdminActor } from '@/lib/server/access'
+import { loadClassPromotions } from '@/lib/server/promotions'
 import { alreadyPlaced, promotionYear } from '@/lib/school-year'
+import type { ClassPromotion } from '@/lib/promotion'
 
 // End-of-year promotion (admin portal > Promotions). School admin or super
 // admin only. The move itself runs in the database function
@@ -17,13 +19,6 @@ async function adminActor(schoolId: string): Promise<string | null> {
   return null
 }
 
-export interface PromotionClass {
-  id: string
-  name: string
-  display_order: number
-  learners: { id: string; name: string; admission_number: string | null }[]
-}
-
 export interface PromotionBatch {
   id: string
   academic_year: number
@@ -36,35 +31,17 @@ export interface PromotionBatch {
 }
 
 export async function getPromotionData(schoolId: string): Promise<
-  { ok: true; year: number; alreadyPlaced: number; classes: PromotionClass[]; batches: PromotionBatch[] } | { ok: false; error: string }
+  { ok: true; year: number; alreadyPlaced: number; classes: ClassPromotion[]; batches: PromotionBatch[] } | { ok: false; error: string }
 > {
   if (!(await adminActor(schoolId))) return { ok: false, error: 'Please log in as the school admin again.' }
   const supabase = await createClient()
-  const { data: classes, error: cErr } = await supabase
-    .from('classes')
-    .select('id, name, display_order')
-    .eq('school_id', schoolId)
-    .order('display_order')
-  if (cErr) return { ok: false, error: 'Could not load classes' }
-  const classIds = (classes || []).map((c) => c.id as string)
-
-  // Paged: a big school has more than the API's 1000-row default.
-  const learners: { id: string; name: string; admission_number: string | null; class_id: string; class_since_year: number | null }[] = []
-  if (classIds.length > 0) {
-    for (let from = 0; ; from += 1000) {
-      const { data, error } = await supabase
-        .from('learners')
-        .select('id, name, admission_number, class_id, class_since_year')
-        .in('class_id', classIds)
-        .eq('status', 'active')
-        .order('id')
-        .range(from, from + 999)
-      if (error) {
-        return { ok: false, error: error.message.includes('status') ? 'Database update 028 has not been run yet.' : 'Could not load learners' }
-      }
-      learners.push(...((data || []) as typeof learners))
-      if (!data || data.length < 1000) break
-    }
+  const year = promotionYear()
+  let state: Awaited<ReturnType<typeof loadClassPromotions>>
+  try {
+    state = await loadClassPromotions(supabase, schoolId, year)
+  } catch (err) {
+    console.error('[getPromotionData]', err)
+    return { ok: false, error: 'Could not load the classes. Please try again.' }
   }
 
   const { data: batches, error: bErr } = await supabase
@@ -73,31 +50,11 @@ export async function getPromotionData(schoolId: string): Promise<
     .eq('school_id', schoolId)
     .eq('kind', 'promotion')
     .order('created_at', { ascending: false })
-    .limit(10)
-  if (bErr) return { ok: false, error: 'Database update 028 has not been run yet.' }
+    // One run per class is normal, so a school can have many.
+    .limit(60)
+  if (bErr) return { ok: false, error: 'Could not load the earlier promotions. Please try again.' }
 
-  // Learners who already have a class for next year are not offered again.
-  const year = promotionYear()
-  let placed = 0
-  const byClass = new Map<string, PromotionClass['learners']>()
-  for (const l of learners) {
-    if (alreadyPlaced(l, year)) { placed++; continue }
-    const list = byClass.get(l.class_id) || []
-    list.push({ id: l.id, name: l.name, admission_number: l.admission_number })
-    byClass.set(l.class_id, list)
-  }
-  return {
-    ok: true,
-    year,
-    alreadyPlaced: placed,
-    classes: (classes || []).map((c) => ({
-      id: c.id as string,
-      name: c.name as string,
-      display_order: (c.display_order as number) ?? 0,
-      learners: (byClass.get(c.id as string) || []).sort((a, b) => a.name.localeCompare(b.name)),
-    })),
-    batches: (batches || []) as PromotionBatch[],
-  }
+  return { ok: true, year, alreadyPlaced: state.placed, classes: state.classes, batches: (batches || []) as PromotionBatch[] }
 }
 
 export interface PromotionMove {
