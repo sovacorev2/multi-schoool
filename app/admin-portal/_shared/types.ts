@@ -17,6 +17,7 @@ export interface School {
   feature_pin_management?: boolean
   feature_timetabling?: boolean
   feature_exam_hub?: boolean
+  feature_parent_portal?: boolean
   subscription_plan?: string | null
   subscription_expires_at?: string | null
   enable_pin_login?: boolean

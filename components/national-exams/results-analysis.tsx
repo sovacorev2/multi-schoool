@@ -11,12 +11,14 @@ import {
   type NationalExamCode,
 } from '@/lib/national-exams'
 import { LevelBadge } from './level-badge'
+import { ReleasePanel, useNationalRelease } from '@/components/parent-release'
 import { WhatsAppBulkSender, WhatsAppResultButton } from './whatsapp-send'
 
 interface Props {
   exam: NationalExamCode
   year: number
   schoolName: string
+  classId: string
   className: string
   learners: SheetLearner[]
   /** show WhatsApp buttons (class teacher / admin, school has WhatsApp results on) */
@@ -24,8 +26,9 @@ interface Props {
 }
 
 /** Ranked results sheet plus per-learning-area analysis. Printable. */
-export function ResultsAnalysis({ exam, year, schoolName, className, learners, whatsapp = false }: Props) {
+export function ResultsAnalysis({ exam, year, schoolName, classId, className, learners, whatsapp = false }: Props) {
   const def = NATIONAL_EXAMS[exam]
+  const release = useNationalRelease(classId, exam, year)
 
   const { ranked, areaStats, overallCounts, classMean, withResults } = useMemo(() => {
     const rows = learners.map((l) => ({ learner: l, id: l.id, ...summarizeLearner(exam, l.points) }))
@@ -51,8 +54,10 @@ export function ResultsAnalysis({ exam, year, schoolName, className, learners, w
     return <p className="p-6 text-center text-muted-foreground">No results entered yet.</p>
   }
 
+  const incomplete = ranked.filter((r) => !r.complete).length
   return (
     <div id="national-exam-print" className="space-y-6">
+      <ReleasePanel state={release} title={`${exam} ${year} for ${className}`} classId={classId} warning={incomplete > 0 ? `${incomplete} ${incomplete === 1 ? 'candidate has' : 'candidates have'} no result yet in some learning areas.` : null} />
       <div className="text-center">
         <h2 className="text-lg font-bold">{schoolName}</h2>
         <p className="font-semibold">
@@ -64,7 +69,7 @@ export function ResultsAnalysis({ exam, year, schoolName, className, learners, w
         </p>
         {whatsapp && (
           <div className="mt-3 flex justify-center print:hidden">
-            <WhatsAppBulkSender exam={exam} year={year} schoolName={schoolName} className={className} learners={ranked.map((r) => r.learner)} />
+            <WhatsAppBulkSender exam={exam} year={year} schoolName={schoolName} className={className} learners={ranked.map((r) => r.learner)} linkFor={release.linkFor} />
           </div>
         )}
       </div>
@@ -106,7 +111,7 @@ export function ResultsAnalysis({ exam, year, schoolName, className, learners, w
                   <td className="px-2 py-1 text-center"><LevelBadge level={r.overallLevel} /></td>
                   {whatsapp && (
                     <td className="px-2 py-1 text-center print:hidden">
-                      <WhatsAppResultButton exam={exam} year={year} schoolName={schoolName} className={className} learner={r.learner} />
+                      <WhatsAppResultButton exam={exam} year={year} schoolName={schoolName} className={className} learner={r.learner} linkFor={release.linkFor} />
                     </td>
                   )}
                 </tr>

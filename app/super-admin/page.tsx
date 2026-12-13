@@ -14,7 +14,7 @@ import {
   Shield, Building2, Search, Settings, ToggleLeft, ToggleRight,
   FileText, MessageSquare, Award, Send, Calendar, ChevronDown, ChevronUp,
   Plus, Edit2, Save, X, Eye, EyeOff, LogOut, Users, Check,
-  CalendarClock, FolderOpen, ExternalLink,
+  CalendarClock, FolderOpen, ExternalLink, Smartphone,
 } from 'lucide-react'
 import { logoutSuperAdmin, setSchoolAdminPassword, getPaymentHistory } from '@/app/actions/auth'
 import { SuperAdminLogin } from '@/components/super-admin-login'
@@ -40,6 +40,7 @@ interface School {
   feature_pin_management?: boolean
   feature_timetabling?: boolean
   feature_exam_hub?: boolean
+  feature_parent_portal?: boolean
   subscription_plan: string
   subscription_expires_at: string | null
   is_active: boolean
@@ -896,6 +897,41 @@ export default function SuperAdminPage() {
                           >
                             {school.feature_exam_hub ? (
                               <ToggleRight className="w-10 h-10 text-teal-600" />
+                            ) : (
+                              <ToggleLeft className="w-10 h-10 text-gray-300" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Parent Portal */}
+                      <div className={`p-4 rounded-lg border-2 transition-all ${
+                        school.feature_parent_portal
+                          ? 'bg-sky-50 border-sky-200'
+                          : 'bg-white border-gray-200'
+                      }`}>
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-3">
+                            <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${
+                              school.feature_parent_portal ? 'bg-sky-100' : 'bg-gray-100'
+                            }`}>
+                              <Smartphone className={`w-5 h-5 ${
+                                school.feature_parent_portal ? 'text-sky-600' : 'text-gray-400'
+                              }`} />
+                            </div>
+                            <div>
+                              <p className="font-medium text-gray-900">Parent Portal</p>
+                              <p className="text-xs text-gray-500">A private page of results for each child, opened from the results message</p>
+                            </div>
+                          </div>
+                          <button
+                            onClick={() => toggleFeature(school.id, 'feature_parent_portal', !!school.feature_parent_portal)}
+                            className="focus:outline-none"
+                            aria-label="Parent Portal"
+                            aria-pressed={!!school.feature_parent_portal}
+                          >
+                            {school.feature_parent_portal ? (
+                              <ToggleRight className="w-10 h-10 text-sky-600" />
                             ) : (
                               <ToggleLeft className="w-10 h-10 text-gray-300" />
                             )}

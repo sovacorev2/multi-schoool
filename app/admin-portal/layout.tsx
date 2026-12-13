@@ -14,7 +14,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import {
   Shield, Eye, EyeOff, Settings, Clock, ArrowLeft,
   GraduationCap, Users, Lock, LogOut, CalendarClock, FolderOpen, Award,
-  ArrowUpCircle, CalendarCheck, Menu, BookOpen,
+  ArrowUpCircle, CalendarCheck, Menu, BookOpen, Smartphone,
 } from 'lucide-react'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet'
 import { InstallAppButton } from '@/components/install-app'
@@ -315,6 +315,7 @@ function AdminPortalShell({ children }: { children: React.ReactNode }) {
     ...BASE_NAV_ITEMS.slice(0, 4),
     ...(school?.feature_timetabling ? [{ href: '/admin-portal/timetable', label: 'Timetable', icon: CalendarClock }] : []),
     ...(school?.feature_exam_hub ? [{ href: '/admin-portal/resources', label: 'Resource Centre', icon: FolderOpen }] : []),
+    ...(school?.feature_parent_portal ? [{ href: '/admin-portal/parents', label: 'Parents', icon: Smartphone }] : []),
     ...BASE_NAV_ITEMS.slice(4),
   ]
 

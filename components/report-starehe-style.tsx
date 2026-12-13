@@ -57,6 +57,22 @@ interface ReportStareheStyleProps {
   termHistory?: Record<string, TermHistory[]>
   classTeacherName?: string | null
   subjectInitialsMap?: Record<string, string>
+  /** The copy a parent opens: their child's school, and only the positions they may see. */
+  parentCopy?: {
+    school: ReportSchool
+    showPosition: boolean
+    showOverall: boolean
+  }
+}
+
+interface ReportSchool {
+  id: string
+  name: string
+  code: string
+  tagline: string | null
+  logo_url: string | null
+  email?: string | null
+  phone?: string | null
 }
 
 // CBC Performance Level helper
@@ -152,9 +168,13 @@ export function ReportStareheStyle({
   totalStudents,
   termHistory = {},
   classTeacherName,
-  subjectInitialsMap = {}
+  subjectInitialsMap = {},
+  parentCopy
 }: ReportStareheStyleProps) {
-  const { currentSchool } = useSchool()
+  const { currentSchool: staffSchool } = useSchool()
+  const currentSchool: ReportSchool | null = parentCopy?.school ?? staffSchool
+  const showPosition = parentCopy?.showPosition ?? true
+  const showOverall = parentCopy?.showOverall ?? true
   const reportRef = useRef<HTMLDivElement>(null)
 
   // Term dates printed on every card, like the General Report's "Date
@@ -283,7 +303,7 @@ export function ReportStareheStyle({
         {/* Header */}
         <div className="no-print flex justify-between items-center p-6 border-b">
           <h2 className="text-2xl font-bold text-gray-800">
-            CBE Report Cards ({reports.length} student{reports.length !== 1 ? 's' : ''})
+            {parentCopy ? 'Report Card' : `CBE Report Cards (${reports.length} student${reports.length !== 1 ? 's' : ''})`}
           </h2>
           <button
             onClick={onClose}
@@ -296,7 +316,7 @@ export function ReportStareheStyle({
 
         {/* Controls */}
         <div className="no-print flex flex-wrap items-end gap-3 p-4 border-b bg-gray-50">
-          <label className="flex flex-col text-xs font-semibold text-gray-700">
+          {!parentCopy && <><label className="flex flex-col text-xs font-semibold text-gray-700">
             Date Closed
             <input
               type="date"
@@ -313,15 +333,15 @@ export function ReportStareheStyle({
               onChange={e => updateTermDates(dateClosed, e.target.value)}
               className="mt-1 h-9 rounded-md border border-gray-300 bg-white px-2 text-sm font-normal text-gray-900"
             />
-          </label>
+          </label></>}
           <Button
             onClick={handlePrintAll}
             className="bg-blue-600 hover:bg-blue-700 text-white"
           >
             <Printer className="w-4 h-4 mr-2" />
-            Print All
+            {parentCopy ? 'Save or print' : 'Print All'}
           </Button>
-          <Button
+          {!parentCopy && <Button
             onClick={() => {
               if (reportRef.current) {
                 const html = reportRef.current.innerHTML
@@ -420,7 +440,7 @@ export function ReportStareheStyle({
           >
             <Download className="w-4 h-4 mr-2" />
             Export HTML
-          </Button>
+          </Button>}
         </div>
 
         {/* Reports */}
@@ -566,11 +586,11 @@ export function ReportStareheStyle({
                       </div>
                       <div style={{ border: '1px solid #666', padding: '6px', fontSize: '11px' }}>
                         <div><strong>TOTAL PTS:</strong> {totalPoints}/{maxPoints}</div>
-                        <div style={{ marginTop: '3px' }}><strong>{isStreamedClass ? 'STREAM POS' : 'POSITION'}:</strong> {report.rank}/{totalStudents}</div>
+                        {showPosition && <div style={{ marginTop: '3px' }}><strong>{isStreamedClass ? 'STREAM POS' : 'POSITION'}:</strong> {report.rank}/{totalStudents}</div>}
                       </div>
                       {isStreamedClass && (
                         <div style={{ border: '1px solid #666', padding: '6px', fontSize: '11px' }}>
-                          <div><strong>OVERALL POS:</strong> {report.overall_rank || report.rank}/{report.total_in_grade || totalStudents}</div>
+                          {showOverall && <div><strong>OVERALL POS:</strong> {report.overall_rank || report.rank}/{report.total_in_grade || totalStudents}</div>}
                           <div style={{ marginTop: '3px' }}><strong>STREAM:</strong> {streamName}</div>
                         </div>
                       )}
@@ -794,11 +814,11 @@ export function ReportStareheStyle({
                     </div>
                   </div>
 
-                  {/* Next Term Info */}
-                  <div style={{ border: '1px solid #666', padding: '3px', fontSize: '9px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', fontWeight: 'bold' }}>
+                  {/* Next Term Info: the dates are kept in the school's browser, so a parent's copy leaves them out */}
+                  {!parentCopy && <div style={{ border: '1px solid #666', padding: '3px', fontSize: '9px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', fontWeight: 'bold' }}>
                     <div>DATE CLOSED: {formatReportDate(dateClosed)}</div>
                     <div>NEXT TERM BEGINS FROM: {formatReportDate(nextTermBegins)}</div>
-                  </div>
+                  </div>}
                 </div>
               )
             } catch (err) {

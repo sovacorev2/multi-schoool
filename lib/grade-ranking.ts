@@ -30,6 +30,12 @@ export function getGradeName(className: string): string {
   return trimmed.match(/^(PP\s*\d+|Grade\s+\d+)/i)?.[0] || trimmed
 }
 
+/** "Grade 1" must not swallow "Grade 10": the whole grade word is matched. */
+export function classInGrade(className: string, gradeName: string): boolean {
+  const escaped = gradeName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`^${escaped}(\\s|$)`, 'i').test(className)
+}
+
 export async function fetchGradeRanking(
   supabase: SupabaseClient,
   schoolId: string,
@@ -45,10 +51,7 @@ export async function fetchGradeRanking(
     .ilike('name', `${gradeName}%`)
   if (classErr) return null
 
-  // "Grade 1%" must not swallow "Grade 10" - match the whole grade word.
-  const escaped = gradeName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const gradeRegex = new RegExp(`^${escaped}(\\s|$)`, 'i')
-  const gradeClassIds = (candidates || []).filter((c: { name: string }) => gradeRegex.test(c.name)).map((c: { id: string }) => c.id)
+  const gradeClassIds = (candidates || []).filter((c: { name: string }) => classInGrade(c.name, gradeName)).map((c: { id: string }) => c.id)
   if (gradeClassIds.length === 0) return null
 
   const [gradeLearners, gradeMarks] = await Promise.all([

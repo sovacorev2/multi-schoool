@@ -26,7 +26,10 @@ export async function getSchoolForAdmin(schoolId: string): Promise<Record<string
   if (!isUuid(schoolId) || (await getIdentity()).adminSchoolId !== schoolId) return null
   const supabase = await createClient()
   const { data } = await supabase.from('schools').select(`${PUBLIC_SCHOOL_COLUMNS}, email, phone, address`).eq('id', schoolId).maybeSingle()
-  return data as Record<string, unknown> | null
+  if (!data) return null
+  // Read apart, so the Admin Portal still opens if migration 037 has not run.
+  const { data: parents } = await supabase.from('schools').select('feature_parent_portal').eq('id', schoolId).maybeSingle()
+  return { ...(data as unknown as Record<string, unknown>), feature_parent_portal: parents?.feature_parent_portal === true }
 }
 
 /**

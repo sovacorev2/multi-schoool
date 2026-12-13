@@ -22,6 +22,7 @@ const BOOLEAN_FIELDS = new Set([
   'feature_pin_management',
   'feature_timetabling',
   'feature_exam_hub',
+  'feature_parent_portal',
   'is_active',
 ])
 
@@ -46,6 +47,7 @@ const FEATURE_LABELS: Record<string, string> = {
   feature_pin_management: 'PIN Management',
   feature_timetabling: 'Timetabling',
   feature_exam_hub: 'Exam Hub',
+  feature_parent_portal: 'Parent Portal',
 }
 
 type Clean = { ok: true; value: unknown } | { ok: false; error: string }

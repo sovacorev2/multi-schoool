@@ -43,6 +43,9 @@ import { GenderFilter } from '@/components/gender-filter'
 import { genderNote, matchesGender, type GenderChoice } from '@/lib/gender'
 import { FloatingAnalysisButton } from '@/components/floating-analysis-button'
 import { whatsappNumber } from '@/lib/national-exams'
+import { rankClass, usesPointsEntry } from '@/lib/class-results'
+import { smsResultsMessage, whatsappResultsMessage, type ResultsMessage } from '@/lib/results-message'
+import { ParentRelease, useExamRelease } from '@/components/parent-release'
 import { getStoredTeacherId } from '@/lib/teacher-permissions'
 import { AdminPasswordGate, useAdminPrintGate } from '@/components/admin-password-gate'
 import { transferLearner } from '@/app/actions/learners'
@@ -178,6 +181,7 @@ export default function MarklistPage() {
   const [results, setResults] = useState<LearnerResult[]>([])
   const [termHistory, setTermHistory] = useState<Record<string, any[]>>({})
   const [subjectInitialsMap, setSubjectInitialsMap] = useState<Record<string, string>>({})
+  const parentLinks = useExamRelease(selectedSessionId)
   
   // WhatsApp bulk send state
   const [whatsappModalOpen, setWhatsappModalOpen] = useState(false)
@@ -213,8 +217,7 @@ export default function MarklistPage() {
 
   // Kimwangarc lower grades (PP1, PP2, Grade 1-6) use points entry only - matched by school code
   const isKimwangarc = currentSchool?.code?.toLowerCase() === 'kimwangarc'
-  const lowerGradePatterns = /^(PP1|PP2|Grade\s*1|Grade\s*2|Grade\s*3|Grade\s*4|Grade\s*5|Grade\s*6)$/i
-  const isKimwangaraLowerGrade = isKimwangarc && lowerGradePatterns.test(currentClass?.name || '')
+  const isKimwangaraLowerGrade = usesPointsEntry(currentSchool?.code, currentClass?.name)
 
   // Kakoli wants their marklist's "Total" column to show total rubric points
   // (sum of each subject's CBC points) instead of total raw marks - school-specific.
@@ -1301,6 +1304,24 @@ export default function MarklistPage() {
     return { rank, total: overallPositions.totalInGrade, gradeName: overallPositions.gradeName }
   }
 
+  const messageFor = (result: LearnerResult): ResultsMessage => ({
+    schoolName: currentSchool?.name,
+    className: currentClass?.name,
+    examName: selectedSession?.exam_types?.name,
+    term: selectedSession?.term,
+    year: selectedSession?.year,
+    learnerName: result.learner.name,
+    subjects,
+    marks: result.marks,
+    total: result.total,
+    average: result.average,
+    subjectsWithMarks: result.subjectsWithMarks,
+    rank: result.rank,
+    classSize: results.length,
+    overall: overallPositionFor(result.learner.id),
+    link: parentLinks.linkFor(result.learner.id),
+  })
+
   // Fetch learners with marks and calculate results
   useEffect(() => {
     if (!selectedSession || !subjects || subjects.length === 0) {
@@ -1325,105 +1346,14 @@ export default function MarklistPage() {
       return
     }
 
-    // Process the learners with their marks
-    const results: LearnerResult[] = (sessionLearners || [])
-          .map((learner) => {
-            const learnerMarks: Record<string, number | null> = {}
-            let total = 0
-            let subjectsWithMarks = 0
-
-            let totalPoints = 0
-
-            subjects.forEach((subject) => {
-              const mark = marksArray.find((m) => m.learner_id === learner.id && m.subject_id === subject.id)
-              // Coerce to number defensively - numeric DB columns can arrive as strings,
-              // which would turn `total += score` into string concatenation and corrupt ranking.
-              const numericScore = mark?.score !== null && mark?.score !== undefined ? Number(mark.score) : null
-              learnerMarks[subject.id] = numericScore !== null && !Number.isNaN(numericScore) ? numericScore : null
-              if (numericScore !== null && !Number.isNaN(numericScore)) {
-                total += numericScore
-                subjectsWithMarks++
-                // In points-entry mode (Kimwanga lower grades), scores ARE rubric points (1-4 scale).
-                // Don't run them through the percentage-based scale lookup - use them directly.
-                if (isLowerGradePointsEntry) {
-                  // Clamp to valid rubric range 1-4
-                  const pts = Math.min(4, Math.max(1, numericScore))
-                  totalPoints += pts
-                } else {
-                  // Normal mode: derive rubric points from the percentage score via grading scale
-                  const gradeInfo = getGradeLevelByClass(numericScore, currentClass?.name, currentSchool?.name)
-                  if (gradeInfo?.points) totalPoints += gradeInfo.points
-                }
-              }
-            })
-
-            // Average as percentage: (total / max possible marks) * 100
-            // For Kimwanga level-only mode: levels are 1-4, convert to percentage (1→25, 2→50, 3→75, 4→100)
-            // For normal mode: marks are 0-100
-            let average = 0
-            if (isLowerGradePointsEntry) {
-              // Level-only mode: total is sum of 1-4 levels, max is 4 per subject
-              const maxPossibleLevels = subjectsWithMarks * 4
-              average = subjectsWithMarks > 0 ? (total / maxPossibleLevels) * 100 : 0
-            } else {
-              // Normal mode: total is sum of 0-100 marks
-              const maxPossibleMarks = subjectsWithMarks * 100
-              average = subjectsWithMarks > 0 ? (total / maxPossibleMarks) * 100 : 0
-            }
-
-            return {
-              learner,
-              marks: learnerMarks,
-              total,
-              average,
-              totalPoints,
-              subjectsWithMarks,
-              rank: 0,
-            }
-          })
-          .filter((result) => Object.values(result.marks).some((m) => m !== null))
-          // Rank by total raw marks. When marks are tied, use totalPoints as tiebreaker.
-          .sort((a, b) => b.total - a.total || b.totalPoints - a.totalPoints)
-          .map((result, index, arr) => {
-            if (index === 0) {
-              result.rank = 1
-            } else if (result.total === arr[index - 1].total && result.totalPoints === arr[index - 1].totalPoints) {
-              result.rank = arr[index - 1].rank
-            } else {
-              result.rank = index + 1
-            }
-            
-            // Set overall_rank and total_in_grade
-            const className = currentClass?.name || ''
-            if (className.includes(' ')) {
-              result.total_in_grade = arr.length
-            } else {
-              result.total_in_grade = arr.length
-            }
-            result.overall_rank = result.rank
-
-            return result
-          })
-
-    // St Belvia: position comes from each learner's overall CBC level, not
-    // fine-grained total marks - every learner in the same level shares the
-    // same position (all EE1 in JSS are position 1, all BE are position 4 in
-    // primary, etc.), so this replaces the sequential rank set just above
-    // rather than adding to it. Every other school is unaffected.
-    if (isBandedPositionSchool(currentSchool?.name)) {
-      const positionCount = getPositionCount(currentClass?.name)
-      for (const result of results) {
-        const level = getGradeLevelByClass(result.average, currentClass?.name, currentSchool?.name)?.level
-        const banded = getPositionFromLevel(level)
-        if (banded !== null) {
-          result.rank = banded
-          result.overall_rank = banded
-          result.total_in_grade = positionCount
-        }
-      }
-    }
-
-    setResults(results)
+    setResults(rankClass({
+      learners: sessionLearners,
+      subjects,
+      marks: marksArray,
+      className: currentClass?.name,
+      schoolName: currentSchool?.name,
+      pointsEntry: isLowerGradePointsEntry,
+    }))
   }, [selectedSession?.id, marks.length, subjects.length, learners.length])
 
   const subjectPerformance = subjects
@@ -2528,6 +2458,16 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
           </CardContent>
         </Card>
       </div>
+
+      {selectedSessionId && (
+        <ParentRelease
+          release={parentLinks}
+          className={currentClass?.name || ''}
+          results={results}
+          subjects={subjects}
+          classId={currentClass?.id || ''}
+        />
+      )}
 
       {/* Tabs for screen view */}
       {selectedSessionId && (
@@ -4309,42 +4249,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                                 alert(`${result.learner.name}: ${result.learner.parent_phone} is not a Kenyan mobile number. Correct it on the Learners page.`)
                                 return
                               }
-                              const gradeInfo = getLevelByTotal(result.total, result.subjectsWithMarks, currentClass?.name, currentSchool?.name)
-                              const performanceLevel = gradeInfo?.level || '-'
-                              
-                              // Build subject details
-                              const subjectDetails = subjects.map(subject => {
-                                const score = result.marks[subject.id]
-                                if (score === null || score === undefined) return null
-                                const subjectGrade = getSubjectLevelPoints(score, currentClass?.name, currentSchool?.name)
-                                return `• ${subject.name}: *${score}%* (${subjectGrade?.level || '-'})`
-                              }).filter(Boolean).join('\n')
-                              
-                              const message = encodeURIComponent(
-                                `*${currentSchool?.name?.toUpperCase() || 'SCHOOL'}*\n` +
-                                `-------------------\n` +
-                                `*EXAM RESULTS NOTIFICATION*\n\n` +
-                                `Dear Parent/Guardian,\n\n` +
-                                `We are pleased to share the ${selectedSession?.exam_types?.name || 'Exam'} results for:\n\n` +
-                                `*Student:* ${result.learner.name}\n` +
-                                `*Class:* ${currentClass?.name || ''}\n` +
-                                `*Term:* ${selectedSession?.term}, ${selectedSession?.year}\n\n` +
-                                `*SUBJECT PERFORMANCE*\n` +
-                                `-------------------\n` +
-                                `${subjectDetails}\n\n` +
-                                `*OVERALL SUMMARY*\n` +
-                                `-------------------\n` +
-                                `• Total Marks: *${result.total}*\n` +
-                                `• Mean Score: *${result.average.toFixed(1)}%*\n` +
-                                `• Performance Level: *${performanceLevel}*\n` +
-                                `• Class Position: *${result.rank} of ${results.length}*\n` +
-                                (overallPositionFor(result.learner.id) ? `• Overall Position (${overallPositionFor(result.learner.id)!.gradeName}): *${overallPositionFor(result.learner.id)!.rank} of ${overallPositionFor(result.learner.id)!.total}*\n` : '') +
-                                `\n` +
-                                `Thank you for your continued support in your child's education.\n\n` +
-                                `_${currentSchool?.name || 'School'}_\n` +
-                                `_Powered by Shuletech_`
-                              )
-                              window.open(`https://wa.me/${formattedPhone}?text=${message}`, '_blank')
+                              window.open(`https://wa.me/${formattedPhone}?text=${encodeURIComponent(whatsappResultsMessage(messageFor(result)))}`, '_blank')
                             }}
                             className="h-7 px-2 text-xs bg-green-500/10 dark:bg-green-900/20 hover:bg-green-100 text-green-700 border-green-200"
                             title="Send results via WhatsApp"
@@ -4359,21 +4264,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                             size="sm"
                             variant="outline"
                             onClick={async () => {
-                              const gradeInfo = getLevelByTotal(result.total, result.subjectsWithMarks, currentClass?.name, currentSchool?.name)
-                              const performanceLevel = gradeInfo?.level || '-'
-                              const subjectDetails = subjects.map(subject => {
-                                const score = result.marks[subject.id]
-                                if (score === null || score === undefined) return null
-                                const subjectGrade = getSubjectLevelPoints(score, currentClass?.name, currentSchool?.name)
-                                return `${subject.name}: ${score}% (${subjectGrade?.level || '-'})`
-                              }).filter(Boolean).join(', ')
-                              const message =
-                                `${currentSchool?.name?.toUpperCase() || 'SCHOOL'} - EXAM RESULTS\n` +
-                                `Student: ${result.learner.name}\n` +
-                                `Class: ${currentClass?.name || ''} | ${selectedSession?.exam_types?.name || 'Exam'} ${selectedSession?.term} ${selectedSession?.year}\n` +
-                                `${subjectDetails}\n` +
-                                `Total: ${result.total} | Mean: ${result.average.toFixed(1)}% | Level: ${performanceLevel} | Pos: ${result.rank}/${results.length}${overallPositionFor(result.learner.id) ? ` | Overall: ${overallPositionFor(result.learner.id)!.rank}/${overallPositionFor(result.learner.id)!.total}` : ''}\n` +
-                                `Powered by Shuletech`
+                              const message = smsResultsMessage(messageFor(result))
                               try {
                                 const res = await fetch('/api/send-sms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ learnerId: result.learner.id, message }) })
                                 const data = await res.json()
@@ -4547,41 +4438,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                           alert(`${result.learner.name}: ${result.learner.parent_phone} is not a Kenyan mobile number. Correct it on the Learners page.`)
                           return
                         }
-                        const gradeInfo = getLevelByTotal(result.total, result.subjectsWithMarks, currentClass?.name, currentSchool?.name)
-                        const performanceLevel = gradeInfo?.level || '-'
-                        
-                        const subjectDetails = subjects.map(subject => {
-                          const score = result.marks[subject.id]
-                          if (score === null || score === undefined) return null
-                          const subjectGrade = getSubjectLevelPoints(score, currentClass?.name, currentSchool?.name)
-                          return `• ${subject.name}: *${score}%* (${subjectGrade?.level || '-'})`
-                        }).filter(Boolean).join('\n')
-                        
-                        const message = encodeURIComponent(
-                          `*${currentSchool?.name?.toUpperCase() || 'SCHOOL'}*\n` +
-                          `-------------------\n` +
-                          `*EXAM RESULTS NOTIFICATION*\n\n` +
-                          `Dear Parent/Guardian,\n\n` +
-                          `We are pleased to share the ${selectedSession?.exam_types?.name || 'Exam'} results for:\n\n` +
-                          `*Student:* ${result.learner.name}\n` +
-                          `*Class:* ${currentClass?.name || ''}\n` +
-                          `*Term:* ${selectedSession?.term}, ${selectedSession?.year}\n\n` +
-                          `*SUBJECT PERFORMANCE*\n` +
-                          `-------------------\n` +
-                          `${subjectDetails}\n\n` +
-                          `*OVERALL SUMMARY*\n` +
-                          `-------------------\n` +
-                          `• Total Marks: *${result.total}*\n` +
-                          `• Mean Score: *${result.average.toFixed(1)}%*\n` +
-                          `• Performance Level: *${performanceLevel}*\n` +
-                          `• Class Position: *${result.rank} of ${results.length}*\n` +
-                          (overallPositionFor(result.learner.id) ? `• Overall Position (${overallPositionFor(result.learner.id)!.gradeName}): *${overallPositionFor(result.learner.id)!.rank} of ${overallPositionFor(result.learner.id)!.total}*\n` : '') +
-                          `\n` +
-                          `Thank you for your continued support in your child's education.\n\n` +
-                          `_${currentSchool?.name || 'School'}_\n` +
-                          `_Powered by Shuletech_`
-                        )
-                        window.open(`https://wa.me/${formattedPhone}?text=${message}`, '_blank')
+                        window.open(`https://wa.me/${formattedPhone}?text=${encodeURIComponent(whatsappResultsMessage(messageFor(result)))}`, '_blank')
                         setWhatsappSentCount(prev => prev + 1)
                         setWhatsappCurrentIndex(prev => prev + 1)
                       }}
@@ -4634,32 +4491,13 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
       {smsModalOpen && smsQueue.length > 0 && (() => {
         const isDone = smsCurrentIndex >= smsQueue.length
 
-        const buildMessage = (result: LearnerResult) => {
-          const gradeInfo = getLevelByTotal(result.total, result.subjectsWithMarks, currentClass?.name, currentSchool?.name)
-          const performanceLevel = gradeInfo?.level || '-'
-          const subjectDetails = subjects.map(subject => {
-            const score = result.marks[subject.id]
-            if (score === null || score === undefined) return null
-            const subjectGrade = getSubjectLevelPoints(score, currentClass?.name, currentSchool?.name)
-            return `${subject.name}: ${score}% (${subjectGrade?.level || '-'})`
-          }).filter(Boolean).join(', ')
-          return (
-            `${currentSchool?.name?.toUpperCase() || 'SCHOOL'} - EXAM RESULTS\n` +
-            `Student: ${result.learner.name}\n` +
-            `Class: ${currentClass?.name || ''} | ${selectedSession?.exam_types?.name || 'Exam'} ${selectedSession?.term} ${selectedSession?.year}\n` +
-            `${subjectDetails}\n` +
-            `Total: ${result.total} | Mean: ${result.average.toFixed(1)}% | Level: ${performanceLevel} | Pos: ${result.rank}/${results.length}${overallPositionFor(result.learner.id) ? ` | Overall: ${overallPositionFor(result.learner.id)!.rank}/${overallPositionFor(result.learner.id)!.total}` : ''}\n` +
-            `Powered by Shuletech`
-          )
-        }
-
         const sendOne = async (index: number): Promise<boolean> => {
           const result = smsQueue[index]
           try {
             const res = await fetch('/api/send-sms', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ learnerId: result.learner.id, message: buildMessage(result) })
+              body: JSON.stringify({ learnerId: result.learner.id, message: smsResultsMessage(messageFor(result)) })
             })
             const data = await res.json()
             if (res.status === 402) {

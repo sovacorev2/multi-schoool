@@ -42,6 +42,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Parent pages: a child's results must never stay stored on the phone
+  if (url.pathname.startsWith('/p/')) return;
+
   event.respondWith(
     fetch(event.request)
       .then((response) => {

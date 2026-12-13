@@ -10,6 +10,8 @@
 //
 // Pure functions only (no database, no React) so they can be unit tested.
 
+import { whatsappLinkLines } from './results-message.ts'
+
 export type NationalExamCode = 'KJSEA' | 'KPSEA'
 
 export interface PerformanceLevel {
@@ -417,8 +419,10 @@ export function nationalExamWhatsAppMessage(input: {
   learnerName: string
   assessmentNumber: string | null
   points: Record<string, number | null | undefined>
+  /** the child's private page, when these results are released to parents */
+  link?: string | null
 }): string {
-  const { exam, year, schoolName, className, learnerName, assessmentNumber, points } = input
+  const { exam, year, schoolName, className, learnerName, assessmentNumber, points, link } = input
   const def = NATIONAL_EXAMS[exam]
   const s = summarizeLearner(exam, points)
   const lines = def.learningAreas
@@ -446,7 +450,7 @@ export function nationalExamWhatsAppMessage(input: {
     `• Mean: *${s.meanPoints ?? '-'}* points\n` +
     `• Overall level: *${s.overallLevel ? `${s.overallLevel.level} (${s.overallLevel.label})` : '-'}*\n` +
     (s.complete ? '' : `• Results received: ${s.areasEntered} of ${def.learningAreas.length} learning areas\n`) +
-    `\nThank you for your continued support in your child's education.\n\n` +
+    `\n${link ? whatsappLinkLines(link) : ''}Thank you for your continued support in your child's education.\n\n` +
     `_${schoolName || 'School'}_\n` +
     `_Powered by Shuletech_`
   )

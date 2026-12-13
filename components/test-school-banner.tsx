@@ -4,7 +4,7 @@ import { usePathname } from 'next/navigation'
 import { useSchool } from '@/lib/school-context'
 import { isTestSchool } from '@/lib/test-school'
 
-const NOT_SCHOOL_PAGES = ['/super-admin', '/requisition', '/select-school', '/setup-school', '/products-and-services']
+const NOT_SCHOOL_PAGES = ['/super-admin', '/requisition', '/select-school', '/setup-school', '/products-and-services', '/p/']
 
 /** Shown on every page of SHULETECH ACADEMY so test work is never mistaken for a real school's. */
 export function TestSchoolBanner() {

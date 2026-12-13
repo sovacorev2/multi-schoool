@@ -356,6 +356,7 @@ export function NationalExamSheetView({ schoolId, classId, exam, loginHref, init
               exam={exam}
               year={year}
               schoolName={sheet.schoolName}
+              classId={classId}
               className={sheet.className}
               learners={sheet.learners}
               whatsapp={sheet.whatsappEnabled && sheet.canEditNumbers}

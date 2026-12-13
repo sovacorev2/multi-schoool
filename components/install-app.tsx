@@ -54,15 +54,18 @@ export function InstallApp() {
   const [dismissed, setDismissed] = useState(true)
 
   const admin = path.startsWith('/admin-portal')
+  const parent = path.startsWith('/p/')
   // ShuleTech's own pages are not a school's app.
   const school = currentSchool && (!codeInLink || codeInLink === currentSchool.code) ? currentSchool : null
 
   useEffect(() => {
+    if (parent) return
     setDismissed(localStorage.getItem(DISMISSED) === 'true')
     navigator.serviceWorker?.register('/sw.js').catch((e) => console.error('[install] service worker:', e))
-  }, [])
+  }, [parent])
 
   useEffect(() => {
+    if (parent) return
     const href = !school
       ? '/manifest.json'
       : admin
@@ -75,10 +78,10 @@ export function InstallApp() {
       link.href = href
       document.head.appendChild(link)
     } else if (link.getAttribute('href') !== href) link.href = href
-  }, [admin, school])
+  }, [admin, parent, school])
 
   // On the marks page it would cover the learners being typed in.
-  if (installed || dismissed || !prompt || path.startsWith('/dashboard/marks')) return null
+  if (parent || installed || dismissed || !prompt || path.startsWith('/dashboard/marks')) return null
   const close = () => {
     localStorage.setItem(DISMISSED, 'true')
     setDismissed(true)

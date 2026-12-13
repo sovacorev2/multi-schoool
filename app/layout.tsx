@@ -1,7 +1,7 @@
 import React, { Suspense } from "react"
 import type { Metadata, Viewport } from 'next'
 import { Inter } from 'next/font/google'
-import { Analytics } from '@vercel/analytics/next'
+import { SiteAnalytics } from '@/components/site-analytics'
 import { Providers } from './providers'
 import { InstallApp } from '@/components/install-app'
 import { CATCH_INSTALL_PROMPT } from '@/lib/install-prompt'
@@ -57,7 +57,7 @@ export default function RootLayout({
             <InstallApp />
           </Suspense>
         </Providers>
-        <Analytics />
+        <SiteAnalytics />
       </body>
     </html>
   )

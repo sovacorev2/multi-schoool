@@ -16,6 +16,8 @@ interface Common {
   year: number
   schoolName: string
   className: string
+  /** the address of a learner's parent page, or null if these results are not released */
+  linkFor: (learnerId: string) => string | null
 }
 
 function openWhatsApp(c: Common, learner: SheetLearner): boolean {
@@ -29,6 +31,7 @@ function openWhatsApp(c: Common, learner: SheetLearner): boolean {
     learnerName: learner.name,
     assessmentNumber: learner.assessmentNumber,
     points: learner.points,
+    link: c.linkFor(learner.id),
   })
   window.open(`https://wa.me/${to}?text=${encodeURIComponent(text)}`, '_blank', 'noopener')
   return true

@@ -24,6 +24,8 @@ export type AuthPayload =
   // staffId and key are absent for the shared password. The server checks them
   // against staff_accounts on every request (lib/server/staff.ts).
   | { role: 'super_admin'; staffId?: string; key?: string }
+  // One parent link, on a phone that gave the right last 4 digits.
+  | { role: 'parent'; token: string }
 
 type Stamped = AuthPayload & { exp: number }
 
