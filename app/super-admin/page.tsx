@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic'
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { superAdminUpdateSchool, superAdminCreateSchool } from '@/app/actions/school-admin'
+import { isTestSchool } from '@/lib/test-school'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -356,6 +357,8 @@ export default function SuperAdminPage() {
     setSavingSchool(null)
   }
 
+  // Totals leave out SHULETECH ACADEMY, the test school.
+  const realSchools = schools.filter(s => !isTestSchool(s.code))
   const filteredSchools = schools.filter(school => 
     school.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
     school.code.toLowerCase().includes(searchTerm.toLowerCase())
@@ -478,7 +481,7 @@ export default function SuperAdminPage() {
                 <Building2 className="w-5 h-5 text-blue-600" />
               </div>
               <div>
-                <p className="text-2xl font-bold text-gray-900">{schools.length}</p>
+                <p className="text-2xl font-bold text-gray-900">{realSchools.length}</p>
                 <p className="text-sm text-gray-500">Total Schools</p>
               </div>
             </div>
@@ -490,7 +493,7 @@ export default function SuperAdminPage() {
               </div>
               <div>
                 <p className="text-2xl font-bold text-gray-900">
-                  {schools.filter(s => s.feature_report_cards).length}
+                  {realSchools.filter(s => s.feature_report_cards).length}
                 </p>
                 <p className="text-sm text-gray-500">Report Cards</p>
               </div>
@@ -503,7 +506,7 @@ export default function SuperAdminPage() {
               </div>
               <div>
                 <p className="text-2xl font-bold text-gray-900">
-                  {schools.filter(s => s.feature_whatsapp_reports).length}
+                  {realSchools.filter(s => s.feature_whatsapp_reports).length}
                 </p>
                 <p className="text-sm text-gray-500">WhatsApp Reports</p>
               </div>
@@ -516,7 +519,7 @@ export default function SuperAdminPage() {
               </div>
               <div>
                 <p className="text-2xl font-bold text-gray-900">
-                  {schools.filter(s => s.feature_bulk_sms).length}
+                  {realSchools.filter(s => s.feature_bulk_sms).length}
                 </p>
                 <p className="text-sm text-gray-500">SMS Enabled</p>
               </div>
@@ -529,7 +532,7 @@ export default function SuperAdminPage() {
               </div>
               <div>
                 <p className="text-2xl font-bold text-gray-900">
-                  {schools.filter(s => s.subscription_plan === 'premium').length}
+                  {realSchools.filter(s => s.subscription_plan === 'premium').length}
                 </p>
                 <p className="text-sm text-gray-500">Premium Plans</p>
               </div>

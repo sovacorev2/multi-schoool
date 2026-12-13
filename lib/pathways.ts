@@ -3,15 +3,18 @@
  * Defines subject categories and point allocations for pathway analysis
  */
 
+import { learningAreasForSubject } from '@/lib/national-exams'
+
 export type PathwayName = 'STEM' | 'Social Sciences' | 'Arts & Sports'
 
 export interface PathwayConfig {
   name: PathwayName
   subjects: {
+    area: string // KJSEA learning-area code (lib/national-exams.ts)
     name: string
     points: number // Out of 8 points for each subject
   }[]
-  maxPoints: number // Total points for this pathway (usually 40)
+  maxPoints: number // Total points for this pathway
   color: {
     light: string
     main: string
@@ -33,81 +36,21 @@ export interface PathwayScore {
 }
 
 /**
- * Subject name variations mapping
- * Maps different subject name formats (as schools enter them) to canonical CBC names.
- * Official CBC pathways:
- *   STEM            → Mathematics, Integrated Science, Pre-Technical Studies
- *   Social Sciences → English, Kiswahili, Social Studies
- *   Arts & Sports   → Creative Arts & Sports, Agriculture & Nutrition, Religious Education
- */
-const subjectNameVariations: Record<string, string[]> = {
-  // STEM subjects
-  'Mathematics': [
-    'math', 'maths', 'mathematics',
-  ],
-  'Integrated Science': [
-    'integrated science', 'science', 'int science', 'intergrated science',
-    'int. science', 'i/science',
-  ],
-  'Pre-Technical Studies': [
-    'pre-technical studies', 'pre-technical', 'pretechnical', 'pre technical',
-    'pre technical studies', 'p/tech', 'pre tech', 'pre-tech studies',
-  ],
-  // Social Sciences subjects
-  'English': [
-    'english', 'eng',
-  ],
-  'Kiswahili': [
-    'kiswahili', 'k/swahili', 'swahili', 'kiswahli',
-  ],
-  'Social Studies': [
-    'social studies', 'social st', 'ss', 'social study',
-  ],
-  // Arts & Sports subjects
-  'Creative Arts & Sports': [
-    'creative arts & sports', 'creative arts and sports', 'creative arts',
-    'creative art', 'art', 'arts', 'cas', 'c.a.s',
-  ],
-  'Agriculture & Nutrition': [
-    'agriculture & nutrition', 'agriculture and nutrition', 'agriculture',
-    'agric', 'agri', 'agr', 'ag', 'agriculture & nu', 'agr/nu', 'agr/nutrition',
-  ],
-  'Religious Education': [
-    'religious education', 'cre', 'christian religious education', 'c.r.e',
-    'ire', 'islamic religious education', 're', 'religion',
-  ],
-}
-
-/**
- * Normalize subject name to canonical form
- */
-function normalizeSubjectName(name: string): string {
-  const normalized = name.toLowerCase().trim()
-  for (const [canonical, variations] of Object.entries(subjectNameVariations)) {
-    if (variations.includes(normalized)) {
-      return canonical
-    }
-  }
-  return name
-}
-
-/**
- * Pathway definitions for JSS (Grades 7, 8, 9)
- * Based on official CBC pathway criteria:
- *   STEM            → Mathematics (8), Integrated Science (8), Pre-Technical Studies (8)
- *   Social Sciences → English (8), Kiswahili (8), Social Studies (8)
- *   Arts & Sports   → Creative Arts & Sports (8), Agriculture & Nutrition (8), Religious Education (8)
- * Each pathway: 3 subjects × 8 points = 24 max points
+ * Foundational subjects per pathway, as KNEC described them for KJSEA in its
+ * statement of 10 December 2026. A subject can count for several pathways.
+ * KNEC's own index (0 to 82) also uses national averages and weights it has
+ * not published, so these scores are the school's ESTIMATE, not KNEC's.
  */
 export const PATHWAYS: PathwayConfig[] = [
   {
     name: 'STEM',
     subjects: [
-      { name: 'Mathematics', points: 8 },
-      { name: 'Integrated Science', points: 8 },
-      { name: 'Pre-Technical Studies', points: 8 },
+      { area: 'MAT', name: 'Mathematics', points: 8 },
+      { area: 'ISC', name: 'Integrated Science', points: 8 },
+      { area: 'AGN', name: 'Agriculture & Nutrition', points: 8 },
+      { area: 'PTS', name: 'Pre-Technical Studies', points: 8 },
     ],
-    maxPoints: 24,
+    maxPoints: 32,
     color: {
       light: '#dcfce7',
       main: '#22c55e',
@@ -117,11 +60,13 @@ export const PATHWAYS: PathwayConfig[] = [
   {
     name: 'Social Sciences',
     subjects: [
-      { name: 'English', points: 8 },
-      { name: 'Kiswahili', points: 8 },
-      { name: 'Social Studies', points: 8 },
+      { area: 'ENG', name: 'English', points: 8 },
+      { area: 'KIS', name: 'Kiswahili', points: 8 },
+      { area: 'SST', name: 'Social Studies', points: 8 },
+      { area: 'PTS', name: 'Pre-Technical Studies', points: 8 },
+      { area: 'REL', name: 'Religious Education', points: 8 },
     ],
-    maxPoints: 24,
+    maxPoints: 40,
     color: {
       light: '#fef3c7',
       main: '#eab308',
@@ -131,11 +76,12 @@ export const PATHWAYS: PathwayConfig[] = [
   {
     name: 'Arts & Sports',
     subjects: [
-      { name: 'Creative Arts & Sports', points: 8 },
-      { name: 'Agriculture & Nutrition', points: 8 },
-      { name: 'Religious Education', points: 8 },
+      { area: 'ENG', name: 'English', points: 8 },
+      { area: 'KIS', name: 'Kiswahili', points: 8 },
+      { area: 'CAS', name: 'Creative Arts & Sports', points: 8 },
+      { area: 'ISC', name: 'Integrated Science', points: 8 },
     ],
-    maxPoints: 24,
+    maxPoints: 32,
     color: {
       light: '#fed7aa',
       main: '#f97316',
@@ -145,65 +91,58 @@ export const PATHWAYS: PathwayConfig[] = [
 ]
 
 /**
- * Calculate pathway scores for a learner
- * @param marks - Record of subject IDs to marks
+ * Calculate pathway scores for a learner. Subject names are matched with the
+ * same rules as KJSEA entry (P/TECH, AGR/NU, SST/RE...). A subject with no
+ * mark is left out of both the points and the maximum, so a missing paper
+ * does not count as zero.
+ * @param marks - Record of subject IDs to marks (out of 100)
  * @param subjects - Available subjects with their IDs and names
- * @returns Array of pathway scores
  */
 export function calculatePathwayScores(
   marks: Record<string, number | null>,
   subjects: Array<{ id: string; name: string }>
 ): PathwayScore[] {
-  // Create a map of normalized subject names to marks
-  const subjectMarksByName: Record<string, { id: string; marks: number | null }> = {}
-  subjects.forEach(subject => {
-    const normalized = normalizeSubjectName(subject.name)
-    subjectMarksByName[normalized] = {
-      id: subject.id,
-      marks: marks[subject.id] ?? null,
+  const marksByArea = new Map<string, number[]>()
+  for (const subject of subjects) {
+    const mark = marks[subject.id]
+    if (mark === null || mark === undefined) continue
+    for (const area of learningAreasForSubject('KJSEA', subject.name)) {
+      marksByArea.set(area, [...(marksByArea.get(area) ?? []), Number(mark)])
     }
-  })
+  }
 
   return PATHWAYS.map(pathway => {
-    let totalAchieved = 0
-    const subjectScores = pathway.subjects.map(pathwaySubject => {
-      const normalized = normalizeSubjectName(pathwaySubject.name)
-      const subjectData = subjectMarksByName[normalized]
-      const marks = subjectData?.marks ?? null
-
-      // Convert marks (0-100) to pathway points (0-8 or 0-6 or 0-4)
-      // Assuming marks are out of 100, we convert to the subject's point allocation
-      const achieved =
-        marks !== null ? Math.round((marks / 100) * pathwaySubject.points) : 0
-
-      totalAchieved += achieved
-
+    const subjectScores = pathway.subjects.map(s => {
+      const found = marksByArea.get(s.area)
+      const mark = found ? found.reduce((sum, m) => sum + m, 0) / found.length : null
       return {
-        name: pathwaySubject.name,
-        marks,
-        points: pathwaySubject.points,
-        achieved,
+        name: s.name,
+        marks: mark,
+        points: s.points,
+        achieved: mark !== null ? Math.round((mark / 100) * s.points) : 0,
       }
     })
-
-    const percentage = (totalAchieved / pathway.maxPoints) * 100
-
+    const entered = subjectScores.filter(s => s.marks !== null)
+    const score = entered.reduce((sum, s) => sum + s.achieved, 0)
+    const maxPoints = entered.reduce((sum, s) => sum + s.points, 0)
     return {
       name: pathway.name,
-      score: totalAchieved,
-      maxPoints: pathway.maxPoints,
-      percentage,
+      score,
+      maxPoints,
+      percentage: maxPoints > 0 ? (score / maxPoints) * 100 : 0,
       subjects: subjectScores,
     }
   })
 }
 
 /**
- * Get recommended pathway based on highest score
+ * The learner's strongest pathway, or null if there are no marks. Compared by
+ * percentage because pathways have different numbers of subjects.
  */
-export function getRecommendedPathway(scores: PathwayScore[]): PathwayName {
-  const sorted = [...scores].sort((a, b) => b.score - a.score)
-  return sorted[0]?.name || 'STEM'
+export function getRecommendedPathway(scores: PathwayScore[]): PathwayName | null {
+  const withMarks = scores.filter(s => s.maxPoints > 0)
+  if (withMarks.length === 0) return null
+  return withMarks.reduce((best, s) => (s.percentage > best.percentage ? s : best)).name
 }
 
 /**

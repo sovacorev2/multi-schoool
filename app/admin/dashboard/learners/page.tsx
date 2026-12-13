@@ -1,7 +1,8 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { createClient } from "@/lib/supabase/client"
+import { createClient } from '@/lib/supabase/client'
+import { genderCode, genderLabel } from '@/lib/gender'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -142,8 +143,8 @@ export default function AdminLearnersPage() {
                       <Badge variant="outline">{getClassName(learner.class_id)}</Badge>
                     </TableCell>
                     <TableCell>
-                      <Badge className={learner.gender === 'Male' ? 'bg-blue-100 text-blue-800' : 'bg-pink-100 text-pink-800'}>
-                        {learner.gender}
+                      <Badge className={genderCode(learner.gender) === 'M' ? 'bg-blue-100 text-blue-800' : genderCode(learner.gender) === 'F' ? 'bg-pink-100 text-pink-800' : 'bg-gray-100 text-gray-600'}>
+                        {genderLabel(learner.gender) || '-'}
                       </Badge>
                     </TableCell>
                     <TableCell className="font-mono text-sm">{learner.admission_number || "-"}</TableCell>
@@ -169,7 +170,7 @@ export default function AdminLearnersPage() {
           <CardContent className="pt-6">
             <div className="text-center">
               <div className="text-3xl font-bold text-blue-600">
-                {learners.filter(l => l.gender === 'Male').length}
+                {learners.filter(l => genderCode(l.gender) === 'M').length}
               </div>
               <div className="text-sm text-gray-500">Male</div>
             </div>
@@ -179,7 +180,7 @@ export default function AdminLearnersPage() {
           <CardContent className="pt-6">
             <div className="text-center">
               <div className="text-3xl font-bold text-pink-600">
-                {learners.filter(l => l.gender === 'Female').length}
+                {learners.filter(l => genderCode(l.gender) === 'F').length}
               </div>
               <div className="text-sm text-gray-500">Female</div>
             </div>

@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { getGradeLevelByClass, isBandedPositionSchool, getPositionFromLevel, getPositionCount } from '@/lib/grading-utils'
 import { getSubjectDisplay } from '@/lib/subject-utils'
+import { genderCode, genderLabel } from '@/lib/gender'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -756,8 +757,8 @@ function generateReportHTML(
   // gender) - computed once here and shown as context on every learner's
   // page, same pattern as the school-wide "GENDER ANALYSIS" section in the
   // separate School Performance Analysis report, just scoped to this class.
-  const boysWithMarks = learnersData.filter(ld => ld.learner.gender === 'Male' && ld.overallAverage !== null)
-  const girlsWithMarks = learnersData.filter(ld => ld.learner.gender === 'Female' && ld.overallAverage !== null)
+  const boysWithMarks = learnersData.filter(ld => genderCode(ld.learner.gender) === 'M' && ld.overallAverage !== null)
+  const girlsWithMarks = learnersData.filter(ld => genderCode(ld.learner.gender) === 'F' && ld.overallAverage !== null)
   const boysAvg = boysWithMarks.length > 0 ? boysWithMarks.reduce((a, ld) => a + (ld.overallAverage ?? 0), 0) / boysWithMarks.length : null
   const girlsAvg = girlsWithMarks.length > 0 ? girlsWithMarks.reduce((a, ld) => a + (ld.overallAverage ?? 0), 0) / girlsWithMarks.length : null
 
@@ -908,7 +909,7 @@ function generateReportHTML(
             </div>
             <div>
               <div style="font-size:8.5px;color:#6b7280;font-weight:600;">Gender:</div>
-              <div style="font-size:11px;">${learner.gender || '-'}</div>
+              <div style="font-size:11px;">${genderLabel(learner.gender) || '-'}</div>
             </div>
             ${streamName ? `<div><div style="font-size:8.5px;color:#6b7280;font-weight:600;">Stream:</div><div style="font-size:11px;">${streamName}</div></div>` : ''}
             <div>

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { isTestSchool } from '@/lib/test-school'
 import { initiateStkPush, isNcbaConfigured, normalizeKenyanPhone } from '@/lib/ncba-client'
 import { isUuid } from '@/lib/server/access'
 import { clientIp, consumeQuota } from '@/lib/server/rate-limit'
@@ -30,12 +31,15 @@ export async function POST(request: Request) {
   const supabase = await createClient()
   const { data: school } = await supabase
     .from('schools')
-    .select('id, name, payment_amount, payment_phone_number')
+    .select('id, name, code, payment_amount, payment_phone_number')
     .eq('id', schoolId)
     .single()
 
   if (!school) {
     return NextResponse.json({ success: false, error: 'School not found' }, { status: 404 })
+  }
+  if (isTestSchool(school.code)) {
+    return NextResponse.json({ success: false, error: 'The test school cannot take payments.' }, { status: 400 })
   }
   // A school admin paying from the locked screen types the phone they want
   // to pay from right there (they don't always pay from the same phone) -

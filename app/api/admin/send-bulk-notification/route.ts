@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getSchoolAdmin, isUuid, logActivity } from '@/lib/server/access'
 import { sendTextSms, normalizeKenyanMobile, SMS_MAX_LENGTH } from '@/lib/server/sms'
+import { isAllowedTestPhone, isTestSchool } from '@/lib/test-school'
 
 const MAX_CLASSES = 200
 
@@ -29,7 +30,7 @@ export async function POST(req: NextRequest) {
   if (!admin) return NextResponse.json({ error: 'Please log in as the school admin again.' }, { status: 401 })
 
   const supabase = await createClient()
-  const { data: school } = await supabase.from('schools').select('name, is_active').eq('id', schoolId).single()
+  const { data: school } = await supabase.from('schools').select('name, code, is_active').eq('id', schoolId).single()
   if (!school) return NextResponse.json({ error: 'School not found' }, { status: 404 })
   if (school.is_active === false) return NextResponse.json({ error: 'School account is locked' }, { status: 403 })
 
@@ -53,7 +54,7 @@ export async function POST(req: NextRequest) {
   const phones = new Set<string>()
   for (const l of learners || []) {
     const n = normalizeKenyanMobile(l.parent_phone)
-    if (n) phones.add(n)
+    if (n && (!isTestSchool(school.code) || isAllowedTestPhone(n, process.env.TEST_SCHOOL_PHONES))) phones.add(n)
   }
   if (phones.size === 0) {
     return NextResponse.json({ error: 'No learners with phone numbers found in selected classes' }, { status: 400 })

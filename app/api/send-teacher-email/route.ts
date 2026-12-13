@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { sendMail } from '@/lib/mailer'
 import { getIdentity, isUuid, logActivity } from '@/lib/server/access'
+import { isTestEmail } from '@/lib/test-school'
 
 function escapeHtml(v: unknown): string {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string))
@@ -54,6 +55,10 @@ export async function POST(req: NextRequest) {
         { success: false, error: !teacher.email ? 'Teacher has no email address' : 'Teacher has no PIN set' },
         { status: 400 },
       )
+    }
+
+    if (isTestEmail(teacher.email)) {
+      return NextResponse.json({ success: false, error: 'This is a test teacher, so no email was sent.' }, { status: 400 })
     }
 
     const one = (v: any) => (Array.isArray(v) ? v[0] : v)

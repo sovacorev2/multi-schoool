@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 import { sendMail } from '@/lib/mailer'
+import { isTestEmail } from '@/lib/test-school'
 
 export const dynamic = 'force-dynamic'
 
@@ -76,7 +77,7 @@ export async function GET(request: Request) {
 
       // Send emails to each teacher
       for (const teacher of teachers) {
-        if (!teacher.email) continue
+        if (!teacher.email || isTestEmail(teacher.email)) continue
 
         try {
           const emailResponse = await sendDeadlineEmail({

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getClassAccess, isUuid, logActivity } from '@/lib/server/access'
 import { sendTextSms, SMS_MAX_LENGTH } from '@/lib/server/sms'
+import { isAllowedTestPhone, isTestSchool } from '@/lib/test-school'
 
 // Sends one results SMS to a learner's parent.
 //
@@ -34,12 +35,16 @@ export async function POST(req: NextRequest) {
   if (!access) return NextResponse.json({ success: false, error: 'Your login has expired. Please log in again.' }, { status: 401 })
   if (!access.schoolActive) return NextResponse.json({ success: false, error: 'School account is locked' }, { status: 403 })
 
-  const { data: school } = await supabase.from('schools').select('feature_bulk_sms').eq('id', access.schoolId).single()
+  const { data: school } = await supabase.from('schools').select('code, feature_bulk_sms').eq('id', access.schoolId).single()
   if (school?.feature_bulk_sms !== true) {
     return NextResponse.json({ success: false, error: 'SMS is not enabled for this school' }, { status: 403 })
   }
   if (!learner.parent_phone) {
     return NextResponse.json({ success: false, error: 'No parent phone number saved for this learner' }, { status: 400 })
+  }
+
+  if (isTestSchool(school.code) && !isAllowedTestPhone(learner.parent_phone, process.env.TEST_SCHOOL_PHONES)) {
+    return NextResponse.json({ success: false, error: 'Test school: SMS only go to the team numbers.' }, { status: 403 })
   }
 
   const result = await sendTextSms(learner.parent_phone, message.trim())

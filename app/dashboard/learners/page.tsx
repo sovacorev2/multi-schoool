@@ -3,6 +3,7 @@
 import React from "react"
 import { useEffect, useState, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { genderCode, genderLabel } from '@/lib/gender'
 import { getActivityLogs } from '@/app/actions/activity'
 import { useClass } from '@/lib/class-context'
 import { useSchool } from '@/lib/school-context'
@@ -382,7 +383,7 @@ export default function LearnersPage() {
     setEditingId(learner.id)
     setEditName(learner.name)
     setEditAssessmentNumber(learner.admission_number || '')
-    setEditGender(learner.gender || '')
+    setEditGender(genderCode(learner.gender) || '')
     setEditParentPhone(learner.parent_phone || '')
     setEditBirthCertNumber(learner.birth_cert_number || '')
   }
@@ -465,7 +466,7 @@ export default function LearnersPage() {
       // Build CSV rows from current learners
       const rows = learners.map(l => [
         l.name || '',
-        l.gender || '',
+        genderLabel(l.gender),
         l.admission_number || '',
         l.birth_cert_number || '',
         l.parent_phone || ''
@@ -924,8 +925,8 @@ export default function LearnersPage() {
                 className="w-full px-4 py-3 border border-border dark:border-border rounded-lg bg-input dark:bg-input text-foreground dark:text-foreground focus:outline-none focus:ring-2 focus:ring-primary dark:focus:ring-accent focus:border-transparent"
               >
                 <option value="">Select gender</option>
-                <option value="Male">Male</option>
-                <option value="Female">Female</option>
+                <option value="M">Male</option>
+                <option value="F">Female</option>
               </select>
             </div>
 
@@ -1063,8 +1064,8 @@ export default function LearnersPage() {
                             className="w-full px-2 py-1 border border-border dark:border-border rounded text-sm bg-input dark:bg-input text-foreground dark:text-foreground"
                           >
                             <option value="">Select</option>
-                            <option value="Male">Male</option>
-                            <option value="Female">Female</option>
+                            <option value="M">Male</option>
+                            <option value="F">Female</option>
                           </select>
                         </td>
                         <td className="px-6 py-4">
@@ -1123,7 +1124,7 @@ export default function LearnersPage() {
                             )}
                           </div>
                         </td>
-                        <td className="px-6 py-4 text-sm text-muted-foreground dark:text-muted-foreground">{learner.gender || '-'}</td>
+                        <td className="px-6 py-4 text-sm text-muted-foreground dark:text-muted-foreground">{genderLabel(learner.gender) || '-'}</td>
                         <td className="px-6 py-4 text-sm text-muted-foreground dark:text-muted-foreground">{learner.parent_phone || '-'}</td>
                         <td className="px-6 py-4 text-sm text-muted-foreground dark:text-muted-foreground">{learner.birth_cert_number || '-'}</td>
                         <td className="px-6 py-4 text-center">

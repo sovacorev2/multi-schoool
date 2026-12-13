@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
+import { genderCode } from '@/lib/gender'
 import { getClassAccess, isUuid, logActivity } from '@/lib/server/access'
 
 /**
@@ -82,8 +83,8 @@ function cleanText(v: unknown, max: number): string | null {
 function cleanLearner(input: LearnerInput): { ok: true; row: Required<LearnerInput> } | { ok: false; error: string } {
   const name = cleanText(input?.name, 150)
   if (!name) return { ok: false, error: 'Learner name is required' }
-  const gender = input.gender ? String(input.gender).trim().toUpperCase() : null
-  if (gender && gender !== 'M' && gender !== 'F') return { ok: false, error: `Invalid gender for ${name} (use M or F)` }
+  const gender = genderCode(input.gender)
+  if (input.gender && !gender) return { ok: false, error: `Invalid gender for ${name} (use M or F)` }
   return {
     ok: true,
     row: {
@@ -160,8 +161,8 @@ export async function updateLearner(
     update.name = name
   }
   if (fields.gender !== undefined) {
-    const g = fields.gender ? String(fields.gender).trim().toUpperCase() : null
-    if (g && g !== 'M' && g !== 'F') return { success: false, error: 'Gender must be M or F' }
+    const g = genderCode(fields.gender)
+    if (fields.gender && !g) return { success: false, error: 'Gender must be M or F' }
     update.gender = g
   }
   if (fields.admission_number !== undefined) update.admission_number = cleanText(fields.admission_number, 50)

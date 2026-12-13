@@ -88,10 +88,10 @@ export function PathwayAnalysis({ scores, className = '' }: PathwayAnalysisProps
         }}
       >
         <p style={{ margin: '0 0 4px 0', color: '#666', fontWeight: '500' }}>
-          CURRENT PATHWAY PROFILE
+          CURRENT PATHWAY PROFILE (SCHOOL ESTIMATE)
         </p>
         <p style={{ margin: 0, fontSize: '11px', fontWeight: '700', color: '#0284c7' }}>
-          {recommendedPathway}
+          {recommendedPathway ?? 'No marks yet'}
         </p>
       </div>
     </div>
