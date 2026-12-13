@@ -3,7 +3,8 @@
 import React from "react"
 import { useEffect, useState, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { genderCode, genderLabel } from '@/lib/gender'
+import { genderCode, genderLabel, genderNote, matchesGender, type GenderChoice } from '@/lib/gender'
+import { GenderFilter } from '@/components/gender-filter'
 import { getActivityLogs } from '@/app/actions/activity'
 import { useClass } from '@/lib/class-context'
 import { useSchool } from '@/lib/school-context'
@@ -41,6 +42,8 @@ export default function LearnersPage() {
   const { currentClass } = useClass()
   const { currentSchool } = useSchool()
   const [learners, setLearners] = useState<Learner[]>([])
+  const [genderChoice, setGenderChoice] = useState<GenderChoice>('all')
+  const shownLearners = learners.filter((l) => matchesGender(l.gender, genderChoice))
   const [name, setName] = useState('')
   const [assessmentNumber, setAssessmentNumber] = useState('')
   const [selectedGender, setSelectedGender] = useState('')
@@ -279,10 +282,10 @@ export default function LearnersPage() {
   }
 
   function toggleSelectAll() {
-    if (selectedLearners.length === learners.length) {
+    if (selectedLearners.length === shownLearners.length) {
       setSelectedLearners([])
     } else {
-      setSelectedLearners(learners.map(l => l.id))
+      setSelectedLearners(shownLearners.map(l => l.id))
     }
   }
 
@@ -472,7 +475,7 @@ export default function LearnersPage() {
       const headers = ['Name', 'Gender', 'Assessment Number', 'Birth Certificate Number', 'Parent Phone']
       
       // Build CSV rows from current learners
-      const rows = learners.map(l => [
+      const rows = shownLearners.map(l => [
         l.name || '',
         genderLabel(l.gender),
         l.admission_number || '',
@@ -492,7 +495,7 @@ export default function LearnersPage() {
       const url = URL.createObjectURL(blob)
       
       link.setAttribute('href', url)
-      link.setAttribute('download', `learners_${currentClass?.name?.replace(/\s+/g, '_')}_${new Date().toISOString().split('T')[0]}.csv`)
+      link.setAttribute('download', `learners_${currentClass?.name?.replace(/\s+/g, '_')}${genderChoice === 'all' ? '' : `_${genderNote(genderChoice).replace(' ', '_')}`}_${new Date().toISOString().split('T')[0]}.csv`)
       link.style.visibility = 'hidden'
       
       document.body.appendChild(link)
@@ -1006,12 +1009,20 @@ export default function LearnersPage() {
           <h2 className="text-xl font-bold text-foreground dark:text-foreground">
             Registered Learners ({learners.length})
           </h2>
+          {learners.length > 0 && (
+            <div className="mt-3">
+              {/* Nobody may stay selected for moving while out of sight. */}
+              <GenderFilter learners={learners} value={genderChoice} onChange={(g) => { setGenderChoice(g); setSelectedLearners([]) }} />
+            </div>
+          )}
         </div>
 
         {learners.length === 0 ? (
           <div className="p-8 text-center text-muted-foreground dark:text-muted-foreground">
             No learners registered yet. Add your first learner above.
           </div>
+        ) : shownLearners.length === 0 ? (
+          <div className="p-8 text-center text-muted-foreground">No {genderChoice === 'F' ? 'girls' : 'boys'} in this list.</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full">
@@ -1022,9 +1033,9 @@ export default function LearnersPage() {
                       <button
                         onClick={toggleSelectAll}
                         className="p-1 hover:bg-muted dark:hover:bg-muted rounded"
-                        title={selectedLearners.length === learners.length ? "Deselect all" : "Select all"}
+                        title={selectedLearners.length === shownLearners.length ? "Deselect all" : "Select all"}
                       >
-                        {selectedLearners.length === learners.length ? (
+                        {selectedLearners.length === shownLearners.length ? (
                           <CheckSquare className="w-5 h-5 text-amber-600 dark:text-amber-400" />
                         ) : (
                           <Square className="w-5 h-5 text-muted-foreground dark:text-muted-foreground" />
@@ -1042,7 +1053,7 @@ export default function LearnersPage() {
                 </tr>
               </thead>
               <tbody>
-                {learners.map((learner, index) => {
+                {shownLearners.map((learner, index) => {
                   const isAlreadyPromoted = promotedLearnersInTarget.has(learner.id)
                   return (
                   <tr key={learner.id} className={`border-b border-border dark:border-border hover:bg-muted dark:hover:bg-muted transition-colors ${isAlreadyPromoted ? 'bg-red-50 dark:bg-red-900/20' : selectedLearners.includes(learner.id) ? 'bg-amber-50 dark:bg-amber-900/20' : ''}`}>

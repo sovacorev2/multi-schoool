@@ -42,6 +42,8 @@ import { getStoredTeacherId } from "@/lib/teacher-permissions";
 import { saveMarks, logMarksSubmitted, createExamSession, lockExpiredSessions } from "@/app/actions/marks";
 import { getExamYears } from "@/app/actions/school-year";
 import { yearOptions } from "@/lib/school-year";
+import { matchesGender, type GenderChoice } from "@/lib/gender";
+import { GenderFilter } from "@/components/gender-filter";
 import { fetchClassRoster, activeOnly, rosterForSession, type RosterRow } from "@/lib/session-learners";
 
 
@@ -121,6 +123,7 @@ export default function MarksPage() {
   const [sessions, setSessions] = useState<SessionWithExamType[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [learners, setLearners] = useState<Learner[]>([]);
+  const [genderChoice, setGenderChoice] = useState<GenderChoice>("all");
   // Everyone listed under the class (incl. completed); `learners` is the list for the selected exam.
   const [classRoster, setClassRoster] = useState<RosterRow[]>([]);
   const sessionsRef = useRef<SessionWithExamType[]>([]);
@@ -655,7 +658,7 @@ export default function MarksPage() {
   const filteredLearners = learners
     .map((learner, idx) => ({ learner, idx }))
     .filter(({ learner }) =>
-      learner.name.toLowerCase().includes(learnerSearch.trim().toLowerCase())
+      matchesGender(learner.gender, genderChoice) && learner.name.toLowerCase().includes(learnerSearch.trim().toLowerCase())
     );
 
   return (
@@ -850,7 +853,8 @@ export default function MarksPage() {
               {getSessionStatus(selectedSession)}
             </div>
             {learners.length > 0 && (
-              <div className="mt-3">
+              <div className="mt-3 space-y-3">
+                <GenderFilter learners={learners} value={genderChoice} onChange={setGenderChoice} />
                 <Input
                   type="text"
                   placeholder="Search learner by name..."
@@ -880,7 +884,8 @@ export default function MarksPage() {
               <div className="p-8 text-center">
                 <AlertCircle className="w-8 h-8 mx-auto text-muted-foreground mb-2" />
                 <p className="text-muted-foreground">
-                  No learners match &quot;{learnerSearch}&quot;.
+                  {genderChoice === "all" ? "No learners" : genderChoice === "F" ? "No girls" : "No boys"}
+                  {learnerSearch.trim() ? <> match &quot;{learnerSearch}&quot;.</> : " in this class."}
                 </p>
               </div>
             ) : (

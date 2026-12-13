@@ -37,6 +37,8 @@ import { Label } from '@/components/ui/label'
 import { ReportStareheStyle } from '@/components/report-starehe-style'
 import { GeneralReport } from '@/components/general-report'
 import { CombinedExams } from '@/components/combined-exams'
+import { GenderFilter } from '@/components/gender-filter'
+import { genderNote, matchesGender, type GenderChoice } from '@/lib/gender'
 import { FloatingAnalysisButton } from '@/components/floating-analysis-button'
 import { whatsappNumber } from '@/lib/national-exams'
 import { getStoredTeacherId } from '@/lib/teacher-permissions'
@@ -141,12 +143,15 @@ export default function MarklistPage() {
   } | null>(null)
   const [isLoadingStreams, setIsLoadingStreams] = useState(false)
   const [selectedBaseClass, setSelectedBaseClass] = useState<string>('')
-  const [combinedMarklistData, setCombinedMarklistData] = useState<{
+  // Girls or boys only, on the marklist and the combined marklist. Positions stay those of the full list.
+  const [genderChoice, setGenderChoice] = useState<GenderChoice>('all')
+  const [fullCombinedMarklist, setCombinedMarklistData] = useState<{
     baseClassName: string
     subjects: { id: string; name: string }[]
     learners: {
       id: string
       name: string
+      gender: string | null
       stream: string
       className: string
       marks: { [subjectId: string]: number | null }
@@ -157,6 +162,10 @@ export default function MarklistPage() {
       rank: number
     }[]
   } | null>(null)
+  const combinedMarklistData = fullCombinedMarklist && {
+    ...fullCombinedMarklist,
+    learners: fullCombinedMarklist.learners.filter((l) => matchesGender(l.gender, genderChoice)),
+  }
   const [isLoadingCombined, setIsLoadingCombined] = useState(false)
   const [selectedCombinedClass, setSelectedCombinedClass] = useState<string>('')
   const [certificateData, setCertificateData] = useState<{ studentName: string; subjectName: string; score: number; className: string; examName: string; term: string; year: number } | null>(null)
@@ -920,6 +929,7 @@ export default function MarklistPage() {
       const allLearners: {
         id: string
         name: string
+        gender: string | null
         stream: string
         className: string
         classId: string
@@ -982,6 +992,7 @@ export default function MarklistPage() {
           allLearners.push({
             id: learner.id,
             name: learner.name,
+            gender: learner.gender,
             stream: streamName,
             className: cls.name,
             classId: cls.id,
@@ -1448,6 +1459,12 @@ export default function MarklistPage() {
 const classAverage = results.length > 0 ? (results.reduce((sum, r) => sum + r.average, 0) / results.length).toFixed(1) : '0'
 const classAverageRounded = Math.round(parseFloat(classAverage))
 const classAveragePerformanceLevel = getGradeLevelByClass(classAverageRounded, currentClass?.name, currentSchool?.name)
+
+// The marklist's rows: each keeps its number from the full class list.
+const shownResults = results.map((r, i) => ({ ...r, no: i + 1 })).filter(r => matchesGender(r.learner.gender, genderChoice))
+const shownAverage = shownResults.length > 0 ? (shownResults.reduce((sum, r) => sum + r.average, 0) / shownResults.length).toFixed(1) : '-'
+const shownAverageLevel = shownResults.length > 0 ? getGradeLevelByClass(Math.round(parseFloat(shownAverage)), currentClass?.name, currentSchool?.name) : null
+const shownNote = genderNote(genderChoice)
 const totalScores = results.map(r => r.total)
 const classMedian = totalScores.length > 0 ? totalScores.sort((a, b) => a - b)[Math.floor(totalScores.length / 2)] : 0
 const classPassRate = results.length > 0 ? ((results.filter(r => r.average >= 50).length / results.length) * 100).toFixed(1) : '0'
@@ -1493,8 +1510,8 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
 
   const handleDownloadCSV = () => {
     const headers = ['No.', 'Name', ...subjects.map((s) => s.name), 'Total', 'Average']
-    const rows = results.map((result, idx) => [
-      (idx + 1).toString(),
+    const rows = shownResults.map((result) => [
+      result.no.toString(),
       result.learner.name,
       ...subjects.map((s) => result.marks[s.id] ?? ''),
       result.total.toString(),
@@ -1511,7 +1528,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
     const gradeName = currentClass?.name || 'Grade'
     const examType = selectedSession?.exam_types?.name || 'Session'
     const term = selectedSession?.term || 'Term'
-    const filename = `${gradeName}_${term}_${examType}.csv`
+    const filename = `${gradeName}_${term}_${examType}${shownNote ? `_${shownNote.replace(' ', '_')}` : ''}.csv`
     
     a.download = filename
     document.body.appendChild(a)
@@ -1605,7 +1622,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
     }
 
     // Build student rows
-    const studentRows = results.map((result, idx) => {
+    const studentRows = shownResults.map((result, idx) => {
       const subjectCells = subjects.map(subject => {
         const score = result.marks[subject.id]
         // In points-entry mode use the score directly as the rubric point; otherwise derive from percentage scale
@@ -1624,7 +1641,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
       
       const avgPerformanceLevel = getLevelByTotal(result.total, result.subjectsWithMarks, currentClass?.name, currentSchool?.name)
       return `<tr style="background: ${idx % 2 === 0 ? '#fff' : '#f3f4f6'};">
-        <td style="border: 1px solid #333; padding: ${cellPad}; text-align: center; font-size: ${baseFontSize}px;">${idx + 1}</td>
+        <td style="border: 1px solid #333; padding: ${cellPad}; text-align: center; font-size: ${baseFontSize}px;">${result.no}</td>
         <td style="border: 1px solid #333; padding: ${cellPad}; text-align: left; font-size: ${nameFontSize}px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${result.learner.name}</td>
         ${subjectCells}
         <td style="border: 1px solid #333; padding: ${cellPad}; text-align: center; font-size: ${baseFontSize}px; font-weight: bold;">${result.total}</td>
@@ -1634,7 +1651,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
     
     // Build mean row
     const meanCells = subjects.map(subject => {
-      const subjectScores = results.map(r => r.marks[subject.id]).filter((s): s is number => s !== null && s !== undefined)
+      const subjectScores = shownResults.map(r => r.marks[subject.id]).filter((s): s is number => s !== null && s !== undefined)
       const meanScore = subjectScores.length > 0 ? (subjectScores.reduce((a, b) => a + b, 0) / subjectScores.length).toFixed(1) : '-'
       const mean = subjectScores.length > 0 ? subjectScores.reduce((a, b) => a + b, 0) / subjectScores.length : null
       const meanPerformance = isLowerGradePointsEntry
@@ -1672,7 +1689,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
       <body>
         <div style="text-align: center; margin-bottom: 2px;">
           <h1 style="font-size: 11px; font-weight: bold; margin: 0 0 1px 0; padding: 0; text-transform: uppercase;">${currentSchool?.name || 'School'}</h1>
-          <p style="font-size: 9px; font-weight: bold; margin: 0 0 1px 0; padding: 0;">${gradeName} &mdash; ${examType} &mdash; ${term} ${year}</p>
+          <p style="font-size: 9px; font-weight: bold; margin: 0 0 1px 0; padding: 0;">${gradeName} &mdash; ${examType} &mdash; ${term} ${year}${shownNote ? ` &mdash; ${shownNote}` : ''}</p>
           <p style="font-size: 7px; color: #666; margin: 0; padding: 0;">Teacher: ${teacherName || 'N/A'} &nbsp;|&nbsp; Date: ${new Date().toLocaleDateString()}</p>
         </div>
         
@@ -1700,7 +1717,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
               <td colspan="2" style="border: 1px solid #333; padding: ${cellPad}; text-align: center; font-size: ${baseFontSize}px;">MEAN</td>
               ${meanCells}
               <td style="border: 1px solid #333; padding: ${cellPad}; text-align: center; font-size: ${baseFontSize}px;"></td>
-              <td style="border: 1px solid #333; padding: ${cellPad}; text-align: center; font-size: ${baseFontSize}px; color: #000000;">${classAveragePerformanceLevel ? classAveragePerformanceLevel.level : '-'}</td>
+              <td style="border: 1px solid #333; padding: ${cellPad}; text-align: center; font-size: ${baseFontSize}px; color: #000000;">${shownAverageLevel ? shownAverageLevel.level : '-'}</td>
             </tr>
           </tbody>
         </table>
@@ -3415,7 +3432,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
 <body>
   <div class="header">
     <h1>${currentSchool?.name || 'School'}</h1>
-    <h2>${selectedBaseClass} - COMBINED MARKLIST</h2>
+    <h2>${selectedBaseClass} - COMBINED MARKLIST${shownNote ? ` (${shownNote.toUpperCase()})` : ''}</h2>
     <p>${selectedSession?.exam_types?.name || 'Examination'} - ${termLabel(selectedSession?.term)}, ${selectedSession?.year || ''}</p>
   </div>
   
@@ -3775,6 +3792,9 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                         <Users className="w-5 h-5" />
                         Combined Marklist - {combinedMarklistData.baseClassName}
                       </h3>
+                      <div className="mb-4">
+                        <GenderFilter learners={fullCombinedMarklist.learners} value={genderChoice} onChange={setGenderChoice} note="Ranks are still those of the whole grade." />
+                      </div>
                       <div className="overflow-x-auto">
                         <table className="w-full border-collapse text-sm">
                           <thead className="bg-gray-100">
@@ -4088,13 +4108,23 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
         <div id="print-area" className={`bg-card dark:bg-card p-2 ${activeTab === 'marklist' ? '' : 'hidden'}`}>
           {/* Print header - hidden */}
           <div className="print-header" style={{ display: 'none' }}></div>
+          {results.length > 0 && (
+            <div className="mb-3 print:hidden">
+              <GenderFilter
+                learners={results.map(r => r.learner)}
+                value={genderChoice}
+                onChange={setGenderChoice}
+                note="Numbers are still those of the whole class. Print Marklist and Export CSV follow this choice. Print All Reports, WhatsApp to all and SMS to all still cover the whole class."
+              />
+            </div>
+          )}
           
           {/* Marklist Title */}
           <div className="marklist-title">{currentSchool?.name || 'School'.toUpperCase()}</div>
           
           {/* Marklist Subtitle */}
           <div className="marklist-subtitle">
-            <div className="font-bold">{currentClass?.name}</div>
+            <div className="font-bold">{currentClass?.name}{shownNote && `, ${shownNote}`}</div>
             <div>{selectedSession?.exam_types?.name} • {selectedSession?.term} • {selectedSession?.year}</div>
             <div className="text-xs mt-0.5">Date Printed: {new Date().toLocaleDateString()}</div>
           </div>
@@ -4147,9 +4177,9 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                 </tr>
               </thead>
               <tbody>
-                {results.map((result, idx) => (
+                {shownResults.map((result, idx) => (
                   <tr key={result.learner.id} className={idx % 2 === 0 ? 'bg-card dark:bg-card' : 'bg-slate-50 dark:bg-slate-800/40'}>
-                    <td className="border border-border dark:border-border p-2 text-left text-foreground dark:text-foreground">{idx + 1}</td>
+                    <td className="border border-border dark:border-border p-2 text-left text-foreground dark:text-foreground">{result.no}</td>
                     <td className="border border-border dark:border-border p-2 text-left font-medium text-foreground dark:text-foreground">
                       {result.learner.name}
                     </td>
@@ -4337,10 +4367,10 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                 <tr className="bg-slate-200 dark:bg-slate-700 font-bold">
                   <td className="border border-border dark:border-border p-2 text-foreground dark:text-foreground" colSpan={2}>MEAN</td>
                   {subjects.map((subject) => {
-                    const scores = results.map(r => r.marks[subject.id]).filter((m): m is number => m !== null && m !== undefined)
+                    const scores = shownResults.map(r => r.marks[subject.id]).filter((m): m is number => m !== null && m !== undefined)
                     const mean = scores.length > 0 ? (scores.reduce((a, b) => a + b, 0) / scores.length) : 0
                     // In points-entry mode, the mean is on the 1-4 rubric scale, not 0-100 marks
-                    const meanPerformance = isLowerGradePointsEntry
+                    const meanPerformance = scores.length === 0 ? null : isLowerGradePointsEntry
                       ? (() => {
                           const p = Math.round(mean)
                           if (p >= 4) return { level: 'EE', points: 4 }
@@ -4366,10 +4396,10 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                     )
                   })}
                   <td className="border border-border dark:border-border p-2 text-center font-bold text-foreground dark:text-foreground">
-                    {results.length > 0 ? results.reduce((a, b) => a + (isKakoli ? b.totalPoints : b.total), 0) : '-'}
+                    {shownResults.length > 0 ? shownResults.reduce((a, b) => a + (isKakoli ? b.totalPoints : b.total), 0) : '-'}
                   </td>
                   <td className="border border-border dark:border-border p-2 text-center font-bold" style={{ color: '#000000' }}>
-                    {classAverage}
+                    {shownAverage}
                   </td>
                   <td className="border border-border dark:border-border p-2"></td>
                 </tr>
@@ -4381,8 +4411,8 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
 
           {/* Footer info */}
           <div style={{ fontSize: '8pt', marginTop: '0.5rem', textAlign: 'center' }}>
-            <div>Total Students: {results.length}</div>
-            <div>Class Average: {classAverage}</div>
+            <div>Total Students: {shownResults.length}{shownNote && ` (${shownNote})`}</div>
+            <div>{shownNote ? `${shownNote} average` : 'Class Average'}: {shownAverage}</div>
             {teacherName && <div>Class Manager: {teacherName}</div>}
           </div>
         </div>

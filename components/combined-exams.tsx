@@ -8,9 +8,11 @@ import { Download, Layers, Printer } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
+import { GenderFilter } from '@/components/gender-filter'
 import { createClient } from '@/lib/supabase/client'
 import { cachedFetch, TTL } from '@/lib/query-cache'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
+import { genderNote, type GenderChoice } from '@/lib/gender'
 import { getGradeName } from '@/lib/grade-ranking'
 import { fetchMarkedOutsiders } from '@/lib/session-learners'
 import {
@@ -36,7 +38,7 @@ async function loadGrade(schoolId: string, className: string, year: number, exam
     fetchAllRows<{ id: string; name: string; class_id: string }>((from, to) =>
       supabase.from('subjects').select('id, name, class_id').in('class_id', classIds).order('id').range(from, to)),
     fetchAllRows<CombinedLearner>((from, to) =>
-      supabase.from('learners').select('id, name, class_id, status, class_since_year').in('class_id', classIds).order('id').range(from, to)),
+      supabase.from('learners').select('id, name, class_id, gender, status, class_since_year').in('class_id', classIds).order('id').range(from, to)),
   ])
   const chosen = new Set(examKeys)
   const sessions = allSessions.filter((s) => examsOf([s]).some((e) => chosen.has(e.key)))
@@ -63,6 +65,7 @@ export function CombinedExams({ currentClass, school, sessions, selected, attemp
   const exams = useMemo(() => examsOf(sessions.filter((s) => s.year === selected.year)), [sessions, selected.year])
   const [picked, setPicked] = useState<string[]>([])
   const [wholeGrade, setWholeGrade] = useState(false)
+  const [gender, setGender] = useState<GenderChoice>('all')
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -93,14 +96,15 @@ export function CombinedExams({ currentClass, school, sessions, selected, attemp
 
   const result = useMemo(
     () => loaded && loaded.keys === keys && chosen.length > 1
-      ? combineExams({ ...loaded, exams: chosen, classId: wholeGrade ? null : currentClass.id, schoolName: school.name })
+      ? combineExams({ ...loaded, exams: chosen, classId: wholeGrade ? null : currentClass.id, schoolName: school.name, gender })
       : null,
-    [loaded, keys, chosen, wholeGrade, currentClass.id, school.name],
+    [loaded, keys, chosen, wholeGrade, currentClass.id, school.name, gender],
   )
 
   const streams = loaded?.classes.length ?? 1
   const gradeName = getGradeName(currentClass.name)
-  const scope = wholeGrade ? `${gradeName} (all streams)` : currentClass.name
+  const group = wholeGrade ? `${gradeName} (all streams)` : currentClass.name
+  const scope = gender === 'all' ? group : `${group}, ${genderNote(gender)}`
   const unit = result?.pointsEntry ? '' : '%'
 
   const print = () => {
@@ -158,6 +162,7 @@ export function CombinedExams({ currentClass, school, sessions, selected, attemp
             <Button size="sm" variant={wholeGrade ? 'default' : 'outline'} aria-pressed={wholeGrade} onClick={() => setWholeGrade(true)}>Whole {gradeName}</Button>
           </div>
         )}
+        {result && <GenderFilter learners={result.listed} value={gender} onChange={setGender} note={`Positions are still out of all of ${group}.`} />}
       </CardHeader>
       <CardContent className="space-y-6">
         {exams.length < 2 ? (
@@ -172,7 +177,7 @@ export function CombinedExams({ currentClass, school, sessions, selected, attemp
         ) : !result ? (
           <p className="py-8 text-center text-gray-600" role="status">Loading marks...</p>
         ) : result.rows.length === 0 ? (
-          <p className="py-8 text-center text-gray-600">No marks have been entered for these exams.</p>
+          <p className="py-8 text-center text-gray-600">No marks have been entered for these exams{gender === 'all' ? '' : ` (${genderNote(gender)})`}.</p>
         ) : (
           <>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

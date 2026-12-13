@@ -13,6 +13,7 @@
 import {
   getLevelByTotal, getPositionCount, getPositionFromLevel, getSubjectLevelPoints, isBandedPositionSchool, isUpperClass,
 } from './grading-utils.ts'
+import { matchesGender, type GenderChoice } from './gender.ts'
 import { belongsToSession, type RosterLearner } from './promotion.ts'
 
 export interface ExamSession {
@@ -34,6 +35,7 @@ export interface Exam {
 
 export interface CombinedLearner extends RosterLearner {
   name: string
+  gender?: string | null
   class_id: string
 }
 
@@ -49,6 +51,8 @@ export interface CombinedInput {
   /** One stream, or null for the whole grade. */
   classId: string | null
   schoolName?: string
+  /** Show girls or boys only. Positions stay those of the full list. */
+  gender?: GenderChoice
 }
 
 export interface Level { level: string; points: number }
@@ -73,6 +77,8 @@ export interface CombinedRow {
 
 export interface CombinedResult {
   exams: Exam[]
+  /** Everyone on the list, before the gender filter. */
+  listed: { gender?: string | null }[]
   subjects: { key: string; name: string; average: number; level: Level | null; examAverages: (number | null)[] }[]
   rows: CombinedRow[]
   /** In the class, but with no mark in any of the chosen exams. */
@@ -161,8 +167,9 @@ export function combineExams(input: CombinedInput): CombinedResult {
   const gradeFor = classId ? className.get(classId) : classes[0]?.name
   const pointsEntry = (schoolName || '').toLowerCase().includes('kimwanga') && !isUpperClass(gradeFor || '')
 
+  const gender = input.gender ?? 'all'
   const withoutMarks: string[] = []
-  const rows: CombinedRow[] = []
+  const ranked: CombinedRow[] = []
   // How many of the chosen exams had each subject, for the learner's "partial" sign.
   const examsWithSubject = new Map<string, Set<number>>()
   for (const { learner } of listed) {
@@ -177,7 +184,10 @@ export function combineExams(input: CombinedInput): CombinedResult {
 
   for (const { learner, classId: home } of listed) {
     const perExam = scores.get(learner.id)
-    if (!perExam) { withoutMarks.push(learner.name); continue }
+    if (!perExam) {
+      if (matchesGender(learner.gender, gender)) withoutMarks.push(learner.name)
+      continue
+    }
     const name = className.get(home) || ''
     const row: CombinedRow = {
       id: learner.id, name: learner.name, className: name, rank: 0, subjects: {}, total: 0, average: 0, totalPoints: 0, level: null,
@@ -202,20 +212,23 @@ export function combineExams(input: CombinedInput): CombinedResult {
     row.level = getLevelByTotal(row.total, count, name, schoolName) ?? getLevelByTotal(Math.round(row.total), count, name, schoolName)
     const sat = row.examAverages.filter((a): a is number => a !== null)
     if (sat.length > 1) row.change = Math.round((sat[sat.length - 1] - sat[0]) * 10) / 10 || 0
-    rows.push(row)
+    ranked.push(row)
   }
 
-  rows.sort((a, b) => b.total - a.total || b.totalPoints - a.totalPoints || a.name.localeCompare(b.name))
-  rows.forEach((row, i) => {
-    const above = rows[i - 1]
+  ranked.sort((a, b) => b.total - a.total || b.totalPoints - a.totalPoints || a.name.localeCompare(b.name))
+  ranked.forEach((row, i) => {
+    const above = ranked[i - 1]
     row.rank = above && above.total === row.total && above.totalPoints === row.totalPoints ? above.rank : i + 1
   })
   const banded = isBandedPositionSchool(schoolName)
-  if (banded) for (const row of rows) row.rank = getPositionFromLevel(row.level?.level) ?? row.rank
+  if (banded) for (const row of ranked) row.rank = getPositionFromLevel(row.level?.level) ?? row.rank
+  // Filter last, so the positions above are out of everyone.
+  const rows = ranked.filter((row) => matchesGender(learners.get(row.id)!.gender, gender))
 
   return {
     exams,
-    subjects: subjectKeys.map((key) => {
+    listed: listed.map((l) => l.learner),
+    subjects: subjectKeys.filter((key) => rows.some((r) => r.subjects[key])).map((key) => {
       const average = mean(rows.filter((r) => r.subjects[key]).map((r) => r.subjects[key].average))
       return {
         key,

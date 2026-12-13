@@ -139,3 +139,19 @@ test('print and spreadsheet: names cannot run code, the missed exam is marked', 
   assert.ok(csv.includes('"\'=HYPERLINK(""x"")"'))
   assert.equal(csv.split('\r\n').length, 4)
 })
+
+test('girls only: positions stay out of everyone, averages are the girls\' own', () => {
+  const data = {
+    learners: [learner('Ben', EAST, { gender: 'Male' }), learner('Ann', EAST, { gender: 'F' }), learner('Cate', EAST, { gender: 'female' }), learner('Unknown'), learner('Absent girl', EAST, { gender: 'F' }), learner('Absent boy', EAST, { gender: 'M' })],
+    marks: [mark('e1', 'Ben', 'em', 90), mark('e1', 'Ann', 'em', 70), mark('e1', 'Unknown', 'em', 60), mark('e1', 'Cate', 'em', 50), mark('e1', 'Ben', 'ee', 90)],
+  }
+  const girls = run({ ...data, gender: 'F' })
+  assert.deepEqual(girls.rows.map((r) => [r.name, r.rank]), [['Ann', 2], ['Cate', 4]])
+  assert.equal(girls.classAverage, 60)
+  assert.deepEqual(girls.subjects.map((s) => [s.name, s.average]), [['Maths', 60]])
+  assert.deepEqual(girls.examAverages[0], { average: 60, learners: 2 })
+  assert.deepEqual(girls.withoutMarks, ['Absent girl'])
+  assert.equal(girls.listed.length, 6)
+  assert.deepEqual(run({ ...data, gender: 'M' }).rows.map((r) => [r.name, r.rank]), [['Ben', 1]])
+  assert.equal(run(data).rows.length, 4)
+})

@@ -1,5 +1,7 @@
 "use client";
 
+import { genderNote, matchesGender, type GenderChoice } from "@/lib/gender";
+import { GenderFilter } from "@/components/gender-filter";
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useClass } from "@/lib/class-context";
@@ -42,6 +44,7 @@ interface SessionRow {
 interface LearnerRow {
   id: string;
   name: string;
+  gender?: string | null;
 }
 
 export default function MySubjectPage() {
@@ -59,6 +62,7 @@ export default function MySubjectPage() {
   const [scores, setScores] = useState<Record<string, number | null>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingResults, setIsLoadingResults] = useState(false);
+  const [genderChoice, setGenderChoice] = useState<GenderChoice>("all");
 
   // Figure out which subjects this teacher may pick from: their own assigned
   // subject(s) in this class if PIN management restricts them, otherwise every
@@ -159,7 +163,8 @@ export default function MySubjectPage() {
     return isKimwangarc && lowerGradePatterns.test(currentClass?.name || "");
   }, [currentSchool?.code, currentClass?.name]);
 
-  const results = useMemo(() => {
+  // Ranks come from the whole class; the filter only hides rows.
+  const allResults = useMemo(() => {
     return learners
       .map((learner) => {
         const score = scores[learner.id] ?? null;
@@ -170,6 +175,10 @@ export default function MySubjectPage() {
       .sort((a, b) => (b.score as number) - (a.score as number))
       .map((r, i) => ({ ...r, rank: i + 1 }));
   }, [learners, scores, currentClass?.name, currentSchool?.name]);
+  const results = useMemo(
+    () => allResults.filter((r) => matchesGender(r.learner.gender, genderChoice)),
+    [allResults, genderChoice],
+  );
 
   const stats = useMemo(() => {
     const numericScores = results.map((r) => r.score as number);
@@ -231,7 +240,7 @@ export default function MySubjectPage() {
   <h1>${selectedSubject.name} - Subject Performance</h1>
   <h2>${currentSchool?.name || ""}</h2>
   <div class="meta">
-    Class: ${currentClass?.name} &bull; Exam: ${selectedSession.exam_types?.name} - ${selectedSession.term} ${selectedSession.year} &bull; Printed: ${new Date().toLocaleDateString()}
+    Class: ${currentClass?.name}${genderChoice === "all" ? "" : ` (${genderNote(genderChoice)})`} &bull; Exam: ${selectedSession.exam_types?.name} - ${selectedSession.term} ${selectedSession.year} &bull; Printed: ${new Date().toLocaleDateString()}
   </div>
 
   <div class="stats">
@@ -335,7 +344,7 @@ export default function MySubjectPage() {
             <div className="flex items-center justify-center py-12">
               <div className="animate-spin w-6 h-6 border-4 border-primary border-t-transparent rounded-full"></div>
             </div>
-          ) : results.length === 0 ? (
+          ) : allResults.length === 0 ? (
             <Card>
               <CardContent className="p-8 text-center text-muted-foreground">
                 No marks entered yet for {selectedSubject?.name} in {selectedSession?.exam_types?.name} - {selectedSession?.term} {selectedSession?.year}.
@@ -343,6 +352,7 @@ export default function MySubjectPage() {
             </Card>
           ) : (
             <>
+              <GenderFilter learners={allResults.map((r) => r.learner)} value={genderChoice} onChange={setGenderChoice} note="Ranks are still out of the whole class." />
               {/* Stat tiles */}
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                 <div className="bg-muted p-3 rounded-lg border text-center">
