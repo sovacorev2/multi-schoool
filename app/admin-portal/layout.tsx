@@ -14,7 +14,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import {
   Shield, Eye, EyeOff, Settings, Clock, ArrowLeft,
   GraduationCap, Users, Lock, LogOut, CalendarClock, FolderOpen, Award,
-  ArrowUpCircle, CalendarCheck, Menu, BookOpen, Smartphone,
+  ArrowUpCircle, CalendarCheck, Menu, BookOpen, Smartphone, UserCheck,
 } from 'lucide-react'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet'
 import { InstallAppButton } from '@/components/install-app'
@@ -33,6 +33,7 @@ const BASE_NAV_ITEMS = [
   { href: '/admin-portal/national-exams', label: 'National Exams', icon: Award },
   { href: '/admin-portal/new-year', label: 'New School Year', icon: CalendarCheck },
   { href: '/admin-portal/promotions', label: 'Promotions', icon: ArrowUpCircle },
+  { href: '/admin-portal/completed', label: 'Completed Learners', icon: UserCheck },
   { href: '/admin-portal/teachers', label: 'Teachers', icon: Users },
   { href: '/admin-portal/access', label: 'Access & Passwords', icon: Lock },
   { href: '/admin-portal/settings', label: 'Settings & Reports', icon: Settings },

@@ -50,7 +50,7 @@ export default function PromotionsPage() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><ArrowUpCircle className="w-5 h-5" /> End-of-year promotion</CardTitle>
           <CardDescription>
-            Promote one class at a time, or all of them together. Grade 9 (or your top class) completes school and leaves the class lists.
+            Promote one class at a time, or all of them together. Grade 9 (or your top class) completes school, leaves the class lists, and is kept on <Link href="/admin-portal/completed" className="font-medium text-blue-700 underline">Completed Learners</Link>.
             Open a class and untick a learner to keep them back (repeating). Marks and national exam results stay with each learner,
             and past marklists keep showing the learners who sat each exam.
           </CardDescription>
