@@ -63,14 +63,22 @@ export function InstallApp() {
   }, [])
 
   useEffect(() => {
-    const link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]')
-    if (!link) return
-    if (!school) link.href = '/manifest.json'
-    else if (admin) link.href = `/api/admin-manifest?${new URLSearchParams({ schoolId: school.id, schoolName: school.name })}`
-    else link.href = `/api/manifest?${new URLSearchParams({ schoolId: school.id })}`
+    const href = !school
+      ? '/manifest.json'
+      : admin
+        ? `/api/admin-manifest?${new URLSearchParams({ schoolId: school.id, schoolName: school.name })}`
+        : `/api/manifest?${new URLSearchParams({ schoolId: school.id })}`
+    let link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]')
+    if (!link) {
+      link = document.createElement('link')
+      link.rel = 'manifest'
+      link.href = href
+      document.head.appendChild(link)
+    } else if (link.getAttribute('href') !== href) link.href = href
   }, [admin, school])
 
-  if (installed || dismissed || !prompt) return null
+  // On the marks page it would cover the learners being typed in.
+  if (installed || dismissed || !prompt || path.startsWith('/dashboard/marks')) return null
   const close = () => {
     localStorage.setItem(DISMISSED, 'true')
     setDismissed(true)

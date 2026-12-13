@@ -37,6 +37,7 @@ import { Label } from '@/components/ui/label'
 import { ReportStareheStyle } from '@/components/report-starehe-style'
 import { GeneralReport } from '@/components/general-report'
 import { FloatingAnalysisButton } from '@/components/floating-analysis-button'
+import { whatsappNumber } from '@/lib/national-exams'
 import { getStoredTeacherId } from '@/lib/teacher-permissions'
 import { AdminPasswordGate, useAdminPrintGate } from '@/components/admin-password-gate'
 import { transferLearner } from '@/app/actions/learners'
@@ -115,8 +116,9 @@ export default function MarklistPage() {
     learnerComparisons: { name: string; currentTotal: number; previousTotal: number; change: number; currentRank: number; previousRank: number }[]
   } | null>(null)
   
-  // Analysis tab ref for floating button
-  const analysisTabRef = useRef<HTMLButtonElement>(null)
+  // Which part is showing: the marklist, a report or the analysis
+  const [activeTab, setActiveTab] = useState('marklist')
+  const tabsRef = useRef<HTMLDivElement>(null)
   const [isLoadingComparison, setIsLoadingComparison] = useState(false)
   const [comparisonClassId, setComparisonClassId] = useState<string>('')
   const [comparisonSessionId, setComparisonSessionId] = useState<string>('') // Allow manual selection of comparison exam
@@ -2492,169 +2494,10 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
         </Card>
       </div>
 
-      {/* Print area */}
-      {selectedSessionId && (
-        <div id="print-area" className="bg-card dark:bg-card p-2">
-          {/* Print header - hidden */}
-          <div className="print-header" style={{ display: 'none' }}></div>
-          
-          {/* Marklist Title */}
-          <div className="marklist-title">{currentSchool?.name || 'School'.toUpperCase()}</div>
-          
-          {/* Marklist Subtitle */}
-          <div className="marklist-subtitle">
-            <div className="font-bold">{currentClass?.name}</div>
-            <div>{selectedSession?.exam_types?.name} • {selectedSession?.term} • {selectedSession?.year}</div>
-            <div className="text-xs mt-0.5">Date Printed: {new Date().toLocaleDateString()}</div>
-          </div>
-
-          {/* Marklist table */}
-          <div className="overflow-x-auto">
-            {(() => {
-              const className = currentClass?.name || ''
-              const classWords = className.trim().split(/\s+/)
-              const isStreamedClass = classWords.length > 2
-              
-              return (
-                <table className="w-full text-base border-collapse border-2 border-border dark:border-border">
-              <thead>
-                <tr className="bg-slate-200 dark:bg-slate-700">
-                  <th className="border border-border dark:border-border p-2 text-left font-bold text-foreground dark:text-foreground">No.</th>
-                  <th className="border border-border dark:border-border p-2 text-left font-bold text-foreground dark:text-foreground">Name</th>
-                  {subjects.map((subject) => (
-                    <React.Fragment key={subject.id}>
-                      <th colSpan={isLowerGradePointsEntry ? 2 : 3} className="border border-border dark:border-border p-2 font-bold text-center text-foreground dark:text-foreground">
-                        {subject.name}
-                      </th>
-                    </React.Fragment>
-                  ))}
-                  <th className="border border-border dark:border-border p-2 font-bold text-foreground dark:text-foreground">{isKakoli ? 'Total Points' : 'Total'}</th>
-                  <th className="border border-border dark:border-border p-2 font-bold text-foreground dark:text-foreground">Average</th>
-                </tr>
-                <tr className="bg-slate-200 dark:bg-slate-700">
-                  <th className="border border-border dark:border-border p-2 text-left font-bold text-foreground dark:text-foreground"></th>
-                  <th className="border border-border dark:border-border p-2 text-left font-bold text-foreground dark:text-foreground"></th>
-                  {subjects.map((subject) => (
-                    <React.Fragment key={`header-${subject.id}`}>
-                      {!isLowerGradePointsEntry && (
-                        <th className="border border-border dark:border-border p-2 font-bold text-xs text-foreground dark:text-foreground">
-                          Marks
-                        </th>
-                      )}
-                      <th className="border border-border dark:border-border p-2 font-bold text-xs" style={{ color: '#000000' }}>
-                        Level
-                      </th>
-                      <th className="border border-border dark:border-border p-2 font-bold text-xs" style={{ color: '#fbbf24' }}>
-                        Points
-                      </th>
-                    </React.Fragment>
-                  ))}
-                  <th className="border border-border dark:border-border p-2 font-bold text-foreground dark:text-foreground"></th>
-                  <th className="border border-border dark:border-border p-2 font-bold text-foreground dark:text-foreground"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {results.map((result, idx) => (
-                  <tr key={result.learner.id} className={idx % 2 === 0 ? 'bg-card dark:bg-card' : 'bg-slate-50 dark:bg-slate-800/40'}>
-                    <td className="border border-border dark:border-border p-2 text-left text-foreground dark:text-foreground">{idx + 1}</td>
-                    <td className="border border-border dark:border-border p-2 text-left font-medium text-foreground dark:text-foreground">
-                      {result.learner.name}
-                    </td>
-                    {subjects.map((subject) => {
-                      const score = result.marks[subject.id]
-                      // In points-entry mode, score IS the rubric point - don't run through percentage scale
-                      const performanceLevel = isLowerGradePointsEntry
-                        ? (score !== null && score !== undefined ? (() => {
-                            const p = Math.round(score as number)
-                            if (p >= 4) return { level: 'EE', points: 4 }
-                            if (p === 3) return { level: 'ME', points: 3 }
-                            if (p === 2) return { level: 'AE', points: 2 }
-                            return { level: 'BE', points: 1 }
-                          })() : null)
-                        : getGradeLevelByClass(score, currentClass?.name, currentSchool?.name)
-                      return (
-                        <React.Fragment key={subject.id}>
-                          {!isLowerGradePointsEntry && (
-                            <td className="border border-border dark:border-border p-2 text-center text-foreground dark:text-foreground">
-                              {score ?? '-'}
-                            </td>
-                          )}
-                          <td className="border border-border dark:border-border p-2 text-center font-bold" style={{ color: '#000000' }}>
-                            {performanceLevel ? performanceLevel.level : '-'}
-                          </td>
-                          <td className="border border-border dark:border-border p-2 text-center font-bold" style={{ color: '#fbbf24' }}>
-                            {performanceLevel ? performanceLevel.points : '-'}
-                          </td>
-                        </React.Fragment>
-                      )
-                    })}
-                    <td className="border border-border dark:border-border p-2 text-center font-bold text-foreground dark:text-foreground">{isKakoli ? result.totalPoints : result.total}</td>
-                    <td className="border border-border dark:border-border p-2 text-center font-bold" style={{ color: '#000000' }}>
-                      {(() => {
-                        const avgPerformanceLevel = getLevelByTotal(result.total, result.subjectsWithMarks, currentClass?.name, currentSchool?.name)
-                        return avgPerformanceLevel ? avgPerformanceLevel.level : '-'
-                      })()}
-                    </td>
-                  </tr>
-                ))}
-                {/* Subject Means Row */}
-                <tr className="bg-slate-200 dark:bg-slate-700 font-bold">
-                  <td className="border border-border dark:border-border p-2 text-foreground dark:text-foreground" colSpan={2}>MEAN</td>
-                  {subjects.map((subject) => {
-                    const scores = results.map(r => r.marks[subject.id]).filter((m): m is number => m !== null && m !== undefined)
-                    const mean = scores.length > 0 ? (scores.reduce((a, b) => a + b, 0) / scores.length) : 0
-                    // In points-entry mode, the mean is on the 1-4 rubric scale, not 0-100 marks
-                    const meanPerformance = isLowerGradePointsEntry
-                      ? (() => {
-                          const p = Math.round(mean)
-                          if (p >= 4) return { level: 'EE', points: 4 }
-                          if (p === 3) return { level: 'ME', points: 3 }
-                          if (p === 2) return { level: 'AE', points: 2 }
-                          return { level: 'BE', points: 1 }
-                        })()
-                      : getGradeLevelByClass(Math.round(mean), currentClass?.name, currentSchool?.name)
-                    return (
-                      <React.Fragment key={`mean-${subject.id}`}>
-                        {!isLowerGradePointsEntry && (
-                          <td className="border border-border dark:border-border p-2 text-center text-sm text-foreground dark:text-foreground">
-                            {scores.length > 0 ? mean.toFixed(1) : '-'}
-                          </td>
-                        )}
-                        <td className="border border-border dark:border-border p-2 text-center text-sm font-bold" style={{ color: '#000000' }}>
-                          {meanPerformance ? meanPerformance.level : '-'}
-                        </td>
-                        <td className="border border-border dark:border-border p-2 text-center text-sm font-bold" style={{ color: '#fbbf24' }}>
-                          {meanPerformance ? meanPerformance.points : '-'}
-                        </td>
-                      </React.Fragment>
-                    )
-                  })}
-                  <td className="border border-border dark:border-border p-2 text-center font-bold text-foreground dark:text-foreground">
-                    {results.length > 0 ? results.reduce((a, b) => a + (isKakoli ? b.totalPoints : b.total), 0) : '-'}
-                  </td>
-                  <td className="border border-border dark:border-border p-2 text-center font-bold" style={{ color: '#000000' }}>
-                    {classAverage}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-              )
-            })()}
-          </div>
-
-          {/* Footer info */}
-          <div style={{ fontSize: '8pt', marginTop: '0.5rem', textAlign: 'center' }}>
-            <div>Total Students: {results.length}</div>
-            <div>Class Average: {classAverage}</div>
-            {teacherName && <div>Class Manager: {teacherName}</div>}
-          </div>
-        </div>
-      )}
-
       {/* Tabs for screen view */}
       {selectedSessionId && (
         <div className="print:hidden">
-          <Tabs defaultValue="marklist" className="space-y-4">
+          <Tabs ref={tabsRef} value={activeTab} onValueChange={setActiveTab} className="space-y-4">
             <TabsList className="flex flex-wrap h-auto gap-1 p-1 w-full max-w-4xl">
               <TabsTrigger value="marklist" className="flex-1 min-w-[80px] text-xs sm:text-sm">Marklist</TabsTrigger>
               {(() => {
@@ -2671,264 +2514,6 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
               </TabsTrigger>
               <TabsTrigger value="analysis" className="flex-1 min-w-[80px] text-xs sm:text-sm font-semibold bg-gray-100">Analysis</TabsTrigger>
             </TabsList>
-
-            {/* Marklist Tab */}
-            <TabsContent value="marklist">
-              <Card>
-                <CardContent className="pt-6">
-                  <div className="overflow-x-auto">
-                <table className="w-full text-base border-collapse border-2 border-gray-800">
-                      <thead>
-                        <tr className="bg-gray-200">
-                          <th className="border border-gray-600 p-2 text-left font-bold">No.</th>
-                          <th className="border border-gray-600 p-2 text-left font-bold">Name</th>
-                          {subjects.map((subject) => (
-                            <React.Fragment key={subject.id}>
-                              <th colSpan={3} className="border border-gray-600 p-2 font-bold text-center">
-                                {subject.name}
-                              </th>
-                            </React.Fragment>
-                          ))}
-                          <th className="border border-gray-600 p-2 font-bold">Total</th>
-                          <th className="border border-gray-600 p-2 font-bold">Average</th>
-                          <th className="border border-gray-600 p-2 font-bold no-print">Report</th>
-                        </tr>
-                        <tr className="bg-gray-200">
-                          <th className="border border-gray-600 p-2 text-left font-bold"></th>
-                          <th className="border border-gray-600 p-2 text-left font-bold"></th>
-                          {subjects.map((subject) => (
-                            <React.Fragment key={subject.id}>
-                  <th className="border border-gray-600 p-2 font-bold text-sm">
-                                Marks
-                              </th>
-                              <th className="border border-gray-600 p-2 font-bold text-xs" style={{ color: '#000000' }}>
-                                Level
-                              </th>
-                              <th className="border border-gray-600 p-2 font-bold text-xs" style={{ color: '#d97706' }}>
-                                Points
-                              </th>
-                            </React.Fragment>
-                          ))}
-                          <th className="border border-gray-600 p-2 font-bold"></th>
-                          <th className="border border-gray-600 p-2 font-bold"></th>
-                          <th className="border border-gray-600 p-2 font-bold no-print"></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {results.map((result, idx) => (
-                          <tr key={result.learner.id} className={idx % 2 === 0 ? 'bg-card dark:bg-card' : 'bg-slate-50 dark:bg-slate-900/20'}>
-                            <td className="border border-gray-500 p-2 text-left">{idx + 1}</td>
-                            <td className="border border-gray-500 p-2 text-left font-medium">{result.learner.name}</td>
-                            {subjects.map((subject) => {
-                              const score = result.marks[subject.id]
-                              const performanceLevel = getSubjectLevelPoints(score, currentClass?.name, currentSchool?.name)
-                              return (
-                                <React.Fragment key={subject.id}>
-                                  <td className="border border-gray-500 p-2 text-center">
-                                    {score ?? '-'}
-                                  </td>
-                                  <td className="border border-gray-500 p-2 text-center font-bold" style={{ color: '#000000' }}>
-                                    {performanceLevel ? performanceLevel.level : '-'}
-                                  </td>
-                                  <td className="border border-gray-500 p-2 text-center font-bold" style={{ color: '#d97706' }}>
-                                    {performanceLevel ? performanceLevel.points : '-'}
-                                  </td>
-                                </React.Fragment>
-                              )
-                            })}
-                            <td className="border border-gray-500 p-2 text-center font-bold">{result.total}</td>
-                            <td className="border border-gray-500 p-2 text-center font-bold" style={{ color: '#000000' }}>
-                              {(() => {
-                                const avgPerformanceLevel = getLevelByTotal(result.total, result.subjectsWithMarks, currentClass?.name, currentSchool?.name)
-                                return avgPerformanceLevel ? avgPerformanceLevel.level : '-'
-                              })()}
-                            </td>
-                            <td className="border border-gray-500 p-2 text-center no-print">
-                              <div className="flex gap-1 justify-center">
-                                <Button 
-                                  size="sm" 
-                                  variant="outline"
-                                  onClick={() => attemptPrint(async () => {
-                                    // Use in-memory results for rank - consistent with the marklist table.
-                                    // overall_rank = rank within this class (results are already sorted+ranked).
-                                    // total_in_grade = results.length (learners with at least one mark).
-                                    const enrichedResult = {
-                                      ...result,
-                                      overall_rank: result.rank,
-                                      total_in_grade: results.length,
-                                    }
-                                    setReportModalData([enrichedResult])
-                                    // Fetch teacher initials for this class
-                                    try {
-                                      const supabaseForInitials = createClient()
-                                      const { data: assignments } = await supabaseForInitials
-                                        .from('teacher_assignments')
-                                        .select('subject_id, user_id')
-                                        .eq('class_id', currentClass?.id)
-                                        .eq('is_active', true)
-                                        .not('subject_id', 'is', null)
-                                      const initialsMap: Record<string, string> = {}
-                                      if (assignments && assignments.length > 0) {
-                                        const teacherIds = [...new Set(assignments.map((a: any) => a.user_id))]
-                                        const { data: teachers } = await supabaseForInitials
-                                          .from('teacher_accounts_public')
-                                          .select('id, first_name, last_name')
-                                          .in('id', teacherIds)
-                                        const teacherMap: Record<string, any> = {}
-                                        for (const t of (teachers || [])) teacherMap[t.id] = t
-                                        for (const a of assignments) {
-                                          const t = teacherMap[a.user_id]
-                                          if (a.subject_id && t) {
-                                            initialsMap[a.subject_id] = `${(t.first_name||'').trim().charAt(0)}${(t.last_name||'').trim().charAt(0)}`.toUpperCase()
-                                          }
-                                        }
-                                      }
-                                      setSubjectInitialsMap(initialsMap)
-                                    } catch (e) {
-                                      setSubjectInitialsMap({})
-                                    }
-                                    setReportModalOpen(true)
-                                  }, 'Print Report Form')}
-                                  className="h-7 px-2 text-xs"
-                                >
-                                  <FileText className="w-3 h-3 mr-1" />
-                                  Print
-                                </Button>
-                                {currentSchool?.feature_whatsapp_reports && result.learner.parent_phone && (
-                                  <Button 
-                                    size="sm" 
-                                    variant="outline"
-                                    onClick={() => {
-                                      const phone = result.learner.parent_phone?.replace(/[^0-9]/g, '')
-                                      const formattedPhone = phone?.startsWith('0') ? `254${phone.substring(1)}` : phone
-                                      const gradeInfo = getLevelByTotal(result.total, result.subjectsWithMarks, currentClass?.name, currentSchool?.name)
-                                      const performanceLevel = gradeInfo?.level || '-'
-                                      
-                                      // Build subject details
-                                      const subjectDetails = subjects.map(subject => {
-                                        const score = result.marks[subject.id]
-                                        if (score === null || score === undefined) return null
-                                        const subjectGrade = getSubjectLevelPoints(score, currentClass?.name, currentSchool?.name)
-                                        return `• ${subject.name}: *${score}%* (${subjectGrade?.level || '-'})`
-                                      }).filter(Boolean).join('\n')
-                                      
-                                      const message = encodeURIComponent(
-                                        `*${currentSchool?.name?.toUpperCase() || 'SCHOOL'}*\n` +
-                                        `-------------------\n` +
-                                        `*EXAM RESULTS NOTIFICATION*\n\n` +
-                                        `Dear Parent/Guardian,\n\n` +
-                                        `We are pleased to share the ${selectedSession?.exam_types?.name || 'Exam'} results for:\n\n` +
-                                        `*Student:* ${result.learner.name}\n` +
-                                        `*Class:* ${currentClass?.name || ''}\n` +
-                                        `*Term:* ${selectedSession?.term}, ${selectedSession?.year}\n\n` +
-                                        `*SUBJECT PERFORMANCE*\n` +
-                                        `-------------------\n` +
-                                        `${subjectDetails}\n\n` +
-                                        `*OVERALL SUMMARY*\n` +
-                                        `-------------------\n` +
-                                        `• Total Marks: *${result.total}*\n` +
-                                        `• Mean Score: *${result.average.toFixed(1)}%*\n` +
-                                        `• Performance Level: *${performanceLevel}*\n` +
-                                        `• Class Position: *${result.rank} of ${results.length}*\n` +
-                                        (overallPositionFor(result.learner.id) ? `• Overall Position (${overallPositionFor(result.learner.id)!.gradeName}): *${overallPositionFor(result.learner.id)!.rank} of ${overallPositionFor(result.learner.id)!.total}*\n` : '') +
-                                        `\n` +
-                                        `Thank you for your continued support in your child's education.\n\n` +
-                                        `_${currentSchool?.name || 'School'}_\n` +
-                                        `_Powered by Shuletech_`
-                                      )
-                                      window.open(`https://wa.me/${formattedPhone}?text=${message}`, '_blank')
-                                    }}
-                                    className="h-7 px-2 text-xs bg-green-500/10 dark:bg-green-900/20 hover:bg-green-100 text-green-700 border-green-200"
-                                    title="Send results via WhatsApp"
-                                  >
-                                    <svg className="w-3 h-3" viewBox="0 0 24 24" fill="currentColor">
-                                      <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
-                                    </svg>
-                                  </Button>
-                                )}
-                                {currentSchool?.feature_bulk_sms && result.learner.parent_phone && (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={async () => {
-                                      const gradeInfo = getLevelByTotal(result.total, result.subjectsWithMarks, currentClass?.name, currentSchool?.name)
-                                      const performanceLevel = gradeInfo?.level || '-'
-                                      const subjectDetails = subjects.map(subject => {
-                                        const score = result.marks[subject.id]
-                                        if (score === null || score === undefined) return null
-                                        const subjectGrade = getSubjectLevelPoints(score, currentClass?.name, currentSchool?.name)
-                                        return `${subject.name}: ${score}% (${subjectGrade?.level || '-'})`
-                                      }).filter(Boolean).join(', ')
-                                      const message =
-                                        `${currentSchool?.name?.toUpperCase() || 'SCHOOL'} - EXAM RESULTS\n` +
-                                        `Student: ${result.learner.name}\n` +
-                                        `Class: ${currentClass?.name || ''} | ${selectedSession?.exam_types?.name || 'Exam'} ${selectedSession?.term} ${selectedSession?.year}\n` +
-                                        `${subjectDetails}\n` +
-                                        `Total: ${result.total} | Mean: ${result.average.toFixed(1)}% | Level: ${performanceLevel} | Pos: ${result.rank}/${results.length}${overallPositionFor(result.learner.id) ? ` | Overall: ${overallPositionFor(result.learner.id)!.rank}/${overallPositionFor(result.learner.id)!.total}` : ''}\n` +
-                                        `Powered by Shuletech`
-                                      try {
-                                        const res = await fetch('/api/send-sms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ learnerId: result.learner.id, message }) })
-                                        const data = await res.json()
-                                        if (data.success) alert(`SMS sent to ${result.learner.name}'s parent.`)
-                                        else alert(`SMS failed: ${data.error || 'Unknown error'}`)
-                                      } catch { alert('Failed to send SMS. Please try again.') }
-                                    }}
-                                    className="h-7 px-2 text-xs bg-blue-500/10 hover:bg-blue-100 text-blue-700 border-blue-200"
-                                    title="Send results via SMS"
-                                  >
-                                    <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-                                    </svg>
-                                  </Button>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                        {/* Subject Means Row */}
-                        <tr className="bg-gray-200 font-bold">
-                          <td className="border border-gray-600 p-2" colSpan={2}>MEAN</td>
-                          {subjects.map((subject) => {
-                            const scores = results.map(r => r.marks[subject.id]).filter((m): m is number => m !== null && m !== undefined)
-                            let mean = scores.length > 0 ? (scores.reduce((a, b) => a + b, 0) / scores.length) : 0
-                            let meanPerformance
-                            if (isLowerGradePointsEntry) {
-                              // Points-entry mode: mean is already on the 1-4 rubric scale -
-                              // map it directly instead of converting to a percentage, so it
-                              // uses the same EE/ME/AE/BE labels as the per-student rows above.
-                              meanPerformance = getSubjectLevelPoints(mean, currentClass?.name, currentSchool?.name)
-                            } else {
-                              // Normal mode: mean is already 0-100 percentage
-                              meanPerformance = getGradeLevelByClass(Math.round(mean), currentClass?.name, currentSchool?.name)
-                            }
-                            return (
-                              <React.Fragment key={`mean-${subject.id}`}>
-                  <td className="border border-gray-600 p-2 text-center text-base">
-                                  {scores.length > 0 ? mean.toFixed(1) : '-'}
-                                </td>
-                                <td className="border border-gray-600 p-2 text-center text-sm font-bold" style={{ color: '#000000' }}>
-                                  {meanPerformance ? meanPerformance.level : '-'}
-                                </td>
-                                <td className="border border-gray-600 p-2 text-center text-sm font-bold" style={{ color: '#d97706' }}>
-                                  {meanPerformance ? meanPerformance.points : '-'}
-                                </td>
-                              </React.Fragment>
-                            )
-                          })}
-                          <td className="border border-gray-600 p-2 text-center">
-                            {results.length > 0 ? (isLowerGradePointsEntry ? results.reduce((a, b) => a + b.totalPoints, 0).toFixed(1) : results.reduce((a, b) => a + b.total, 0)) : '-'}
-                          </td>
-                          <td className="border border-gray-600 p-2 text-center">
-                            {classAverage}
-                          </td>
-                          <td className="border border-gray-600 p-2 no-print"></td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                </CardContent>
-              </Card>
-            </TabsContent>
 
             {/* General Report Tab */}
             <TabsContent value="general-report">
@@ -4484,6 +4069,311 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
         </div>
       )}
 
+      {/* The marklist itself */}
+      {selectedSessionId && (
+        <div id="print-area" className={`bg-card dark:bg-card p-2 ${activeTab === 'marklist' ? '' : 'hidden'}`}>
+          {/* Print header - hidden */}
+          <div className="print-header" style={{ display: 'none' }}></div>
+          
+          {/* Marklist Title */}
+          <div className="marklist-title">{currentSchool?.name || 'School'.toUpperCase()}</div>
+          
+          {/* Marklist Subtitle */}
+          <div className="marklist-subtitle">
+            <div className="font-bold">{currentClass?.name}</div>
+            <div>{selectedSession?.exam_types?.name} • {selectedSession?.term} • {selectedSession?.year}</div>
+            <div className="text-xs mt-0.5">Date Printed: {new Date().toLocaleDateString()}</div>
+          </div>
+
+          {/* Marklist table */}
+          <div className="overflow-x-auto">
+            {(() => {
+              const className = currentClass?.name || ''
+              const classWords = className.trim().split(/\s+/)
+              const isStreamedClass = classWords.length > 2
+              
+              return (
+                <table className="w-full text-base border-collapse border-2 border-border dark:border-border">
+              <thead>
+                <tr className="bg-slate-200 dark:bg-slate-700">
+                  <th className="border border-border dark:border-border p-2 text-left font-bold text-foreground dark:text-foreground">No.</th>
+                  <th className="border border-border dark:border-border p-2 text-left font-bold text-foreground dark:text-foreground">Name</th>
+                  {subjects.map((subject) => (
+                    <React.Fragment key={subject.id}>
+                      <th colSpan={isLowerGradePointsEntry ? 2 : 3} className="border border-border dark:border-border p-2 font-bold text-center text-foreground dark:text-foreground">
+                        {subject.name}
+                      </th>
+                    </React.Fragment>
+                  ))}
+                  <th className="border border-border dark:border-border p-2 font-bold text-foreground dark:text-foreground">{isKakoli ? 'Total Points' : 'Total'}</th>
+                  <th className="border border-border dark:border-border p-2 font-bold text-foreground dark:text-foreground">Average</th>
+                  <th className="border border-border dark:border-border p-2 font-bold text-foreground dark:text-foreground">Report</th>
+                </tr>
+                <tr className="bg-slate-200 dark:bg-slate-700">
+                  <th className="border border-border dark:border-border p-2 text-left font-bold text-foreground dark:text-foreground"></th>
+                  <th className="border border-border dark:border-border p-2 text-left font-bold text-foreground dark:text-foreground"></th>
+                  {subjects.map((subject) => (
+                    <React.Fragment key={`header-${subject.id}`}>
+                      {!isLowerGradePointsEntry && (
+                        <th className="border border-border dark:border-border p-2 font-bold text-xs text-foreground dark:text-foreground">
+                          Marks
+                        </th>
+                      )}
+                      <th className="border border-border dark:border-border p-2 font-bold text-xs" style={{ color: '#000000' }}>
+                        Level
+                      </th>
+                      <th className="border border-border dark:border-border p-2 font-bold text-xs" style={{ color: '#fbbf24' }}>
+                        Points
+                      </th>
+                    </React.Fragment>
+                  ))}
+                  <th className="border border-border dark:border-border p-2 font-bold text-foreground dark:text-foreground"></th>
+                  <th className="border border-border dark:border-border p-2 font-bold text-foreground dark:text-foreground"></th>
+                  <th className="border border-border dark:border-border p-2 font-bold text-foreground dark:text-foreground"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {results.map((result, idx) => (
+                  <tr key={result.learner.id} className={idx % 2 === 0 ? 'bg-card dark:bg-card' : 'bg-slate-50 dark:bg-slate-800/40'}>
+                    <td className="border border-border dark:border-border p-2 text-left text-foreground dark:text-foreground">{idx + 1}</td>
+                    <td className="border border-border dark:border-border p-2 text-left font-medium text-foreground dark:text-foreground">
+                      {result.learner.name}
+                    </td>
+                    {subjects.map((subject) => {
+                      const score = result.marks[subject.id]
+                      // In points-entry mode, score IS the rubric point - don't run through percentage scale
+                      const performanceLevel = isLowerGradePointsEntry
+                        ? (score !== null && score !== undefined ? (() => {
+                            const p = Math.round(score as number)
+                            if (p >= 4) return { level: 'EE', points: 4 }
+                            if (p === 3) return { level: 'ME', points: 3 }
+                            if (p === 2) return { level: 'AE', points: 2 }
+                            return { level: 'BE', points: 1 }
+                          })() : null)
+                        : getGradeLevelByClass(score, currentClass?.name, currentSchool?.name)
+                      return (
+                        <React.Fragment key={subject.id}>
+                          {!isLowerGradePointsEntry && (
+                            <td className="border border-border dark:border-border p-2 text-center text-foreground dark:text-foreground">
+                              {score ?? '-'}
+                            </td>
+                          )}
+                          <td className="border border-border dark:border-border p-2 text-center font-bold" style={{ color: '#000000' }}>
+                            {performanceLevel ? performanceLevel.level : '-'}
+                          </td>
+                          <td className="border border-border dark:border-border p-2 text-center font-bold" style={{ color: '#fbbf24' }}>
+                            {performanceLevel ? performanceLevel.points : '-'}
+                          </td>
+                        </React.Fragment>
+                      )
+                    })}
+                    <td className="border border-border dark:border-border p-2 text-center font-bold text-foreground dark:text-foreground">{isKakoli ? result.totalPoints : result.total}</td>
+                    <td className="border border-border dark:border-border p-2 text-center font-bold" style={{ color: '#000000' }}>
+                      {(() => {
+                        const avgPerformanceLevel = getLevelByTotal(result.total, result.subjectsWithMarks, currentClass?.name, currentSchool?.name)
+                        return avgPerformanceLevel ? avgPerformanceLevel.level : '-'
+                      })()}
+                    </td>
+                    <td className="border border-border dark:border-border p-2 text-center">
+                      <div className="flex gap-1 justify-center">
+                        <Button 
+                          size="sm" 
+                          variant="outline"
+                          onClick={() => attemptPrint(async () => {
+                            // Use in-memory results for rank - consistent with the marklist table.
+                            // overall_rank = rank within this class (results are already sorted+ranked).
+                            // total_in_grade = results.length (learners with at least one mark).
+                            const enrichedResult = {
+                              ...result,
+                              overall_rank: result.rank,
+                              total_in_grade: results.length,
+                            }
+                            setReportModalData([enrichedResult])
+                            // Fetch teacher initials for this class
+                            try {
+                              const supabaseForInitials = createClient()
+                              const { data: assignments } = await supabaseForInitials
+                                .from('teacher_assignments')
+                                .select('subject_id, user_id')
+                                .eq('class_id', currentClass?.id)
+                                .eq('is_active', true)
+                                .not('subject_id', 'is', null)
+                              const initialsMap: Record<string, string> = {}
+                              if (assignments && assignments.length > 0) {
+                                const teacherIds = [...new Set(assignments.map((a: any) => a.user_id))]
+                                const { data: teachers } = await supabaseForInitials
+                                  .from('teacher_accounts_public')
+                                  .select('id, first_name, last_name')
+                                  .in('id', teacherIds)
+                                const teacherMap: Record<string, any> = {}
+                                for (const t of (teachers || [])) teacherMap[t.id] = t
+                                for (const a of assignments) {
+                                  const t = teacherMap[a.user_id]
+                                  if (a.subject_id && t) {
+                                    initialsMap[a.subject_id] = `${(t.first_name||'').trim().charAt(0)}${(t.last_name||'').trim().charAt(0)}`.toUpperCase()
+                                  }
+                                }
+                              }
+                              setSubjectInitialsMap(initialsMap)
+                            } catch (e) {
+                              setSubjectInitialsMap({})
+                            }
+                            setReportModalOpen(true)
+                          }, 'Print Report Form')}
+                          className="h-7 px-2 text-xs"
+                        >
+                          <FileText className="w-3 h-3 mr-1" />
+                          Print
+                        </Button>
+                        {currentSchool?.feature_whatsapp_reports && result.learner.parent_phone && (
+                          <Button 
+                            size="sm" 
+                            variant="outline"
+                            onClick={() => {
+                              const formattedPhone = whatsappNumber(result.learner.parent_phone)
+                              if (!formattedPhone) {
+                                alert(`${result.learner.name}: ${result.learner.parent_phone} is not a Kenyan mobile number. Correct it on the Learners page.`)
+                                return
+                              }
+                              const gradeInfo = getLevelByTotal(result.total, result.subjectsWithMarks, currentClass?.name, currentSchool?.name)
+                              const performanceLevel = gradeInfo?.level || '-'
+                              
+                              // Build subject details
+                              const subjectDetails = subjects.map(subject => {
+                                const score = result.marks[subject.id]
+                                if (score === null || score === undefined) return null
+                                const subjectGrade = getSubjectLevelPoints(score, currentClass?.name, currentSchool?.name)
+                                return `• ${subject.name}: *${score}%* (${subjectGrade?.level || '-'})`
+                              }).filter(Boolean).join('\n')
+                              
+                              const message = encodeURIComponent(
+                                `*${currentSchool?.name?.toUpperCase() || 'SCHOOL'}*\n` +
+                                `-------------------\n` +
+                                `*EXAM RESULTS NOTIFICATION*\n\n` +
+                                `Dear Parent/Guardian,\n\n` +
+                                `We are pleased to share the ${selectedSession?.exam_types?.name || 'Exam'} results for:\n\n` +
+                                `*Student:* ${result.learner.name}\n` +
+                                `*Class:* ${currentClass?.name || ''}\n` +
+                                `*Term:* ${selectedSession?.term}, ${selectedSession?.year}\n\n` +
+                                `*SUBJECT PERFORMANCE*\n` +
+                                `-------------------\n` +
+                                `${subjectDetails}\n\n` +
+                                `*OVERALL SUMMARY*\n` +
+                                `-------------------\n` +
+                                `• Total Marks: *${result.total}*\n` +
+                                `• Mean Score: *${result.average.toFixed(1)}%*\n` +
+                                `• Performance Level: *${performanceLevel}*\n` +
+                                `• Class Position: *${result.rank} of ${results.length}*\n` +
+                                (overallPositionFor(result.learner.id) ? `• Overall Position (${overallPositionFor(result.learner.id)!.gradeName}): *${overallPositionFor(result.learner.id)!.rank} of ${overallPositionFor(result.learner.id)!.total}*\n` : '') +
+                                `\n` +
+                                `Thank you for your continued support in your child's education.\n\n` +
+                                `_${currentSchool?.name || 'School'}_\n` +
+                                `_Powered by Shuletech_`
+                              )
+                              window.open(`https://wa.me/${formattedPhone}?text=${message}`, '_blank')
+                            }}
+                            className="h-7 px-2 text-xs bg-green-500/10 dark:bg-green-900/20 hover:bg-green-100 text-green-700 border-green-200"
+                            title="Send results via WhatsApp"
+                          >
+                            <svg className="w-3 h-3" viewBox="0 0 24 24" fill="currentColor">
+                              <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
+                            </svg>
+                          </Button>
+                        )}
+                        {currentSchool?.feature_bulk_sms && result.learner.parent_phone && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={async () => {
+                              const gradeInfo = getLevelByTotal(result.total, result.subjectsWithMarks, currentClass?.name, currentSchool?.name)
+                              const performanceLevel = gradeInfo?.level || '-'
+                              const subjectDetails = subjects.map(subject => {
+                                const score = result.marks[subject.id]
+                                if (score === null || score === undefined) return null
+                                const subjectGrade = getSubjectLevelPoints(score, currentClass?.name, currentSchool?.name)
+                                return `${subject.name}: ${score}% (${subjectGrade?.level || '-'})`
+                              }).filter(Boolean).join(', ')
+                              const message =
+                                `${currentSchool?.name?.toUpperCase() || 'SCHOOL'} - EXAM RESULTS\n` +
+                                `Student: ${result.learner.name}\n` +
+                                `Class: ${currentClass?.name || ''} | ${selectedSession?.exam_types?.name || 'Exam'} ${selectedSession?.term} ${selectedSession?.year}\n` +
+                                `${subjectDetails}\n` +
+                                `Total: ${result.total} | Mean: ${result.average.toFixed(1)}% | Level: ${performanceLevel} | Pos: ${result.rank}/${results.length}${overallPositionFor(result.learner.id) ? ` | Overall: ${overallPositionFor(result.learner.id)!.rank}/${overallPositionFor(result.learner.id)!.total}` : ''}\n` +
+                                `Powered by Shuletech`
+                              try {
+                                const res = await fetch('/api/send-sms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ learnerId: result.learner.id, message }) })
+                                const data = await res.json()
+                                if (data.success) alert(`SMS sent to ${result.learner.name}'s parent.`)
+                                else alert(`SMS failed: ${data.error || 'Unknown error'}`)
+                              } catch { alert('Failed to send SMS. Please try again.') }
+                            }}
+                            className="h-7 px-2 text-xs bg-blue-500/10 hover:bg-blue-100 text-blue-700 border-blue-200"
+                            title="Send results via SMS"
+                          >
+                            <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                            </svg>
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {/* Subject Means Row */}
+                <tr className="bg-slate-200 dark:bg-slate-700 font-bold">
+                  <td className="border border-border dark:border-border p-2 text-foreground dark:text-foreground" colSpan={2}>MEAN</td>
+                  {subjects.map((subject) => {
+                    const scores = results.map(r => r.marks[subject.id]).filter((m): m is number => m !== null && m !== undefined)
+                    const mean = scores.length > 0 ? (scores.reduce((a, b) => a + b, 0) / scores.length) : 0
+                    // In points-entry mode, the mean is on the 1-4 rubric scale, not 0-100 marks
+                    const meanPerformance = isLowerGradePointsEntry
+                      ? (() => {
+                          const p = Math.round(mean)
+                          if (p >= 4) return { level: 'EE', points: 4 }
+                          if (p === 3) return { level: 'ME', points: 3 }
+                          if (p === 2) return { level: 'AE', points: 2 }
+                          return { level: 'BE', points: 1 }
+                        })()
+                      : getGradeLevelByClass(Math.round(mean), currentClass?.name, currentSchool?.name)
+                    return (
+                      <React.Fragment key={`mean-${subject.id}`}>
+                        {!isLowerGradePointsEntry && (
+                          <td className="border border-border dark:border-border p-2 text-center text-sm text-foreground dark:text-foreground">
+                            {scores.length > 0 ? mean.toFixed(1) : '-'}
+                          </td>
+                        )}
+                        <td className="border border-border dark:border-border p-2 text-center text-sm font-bold" style={{ color: '#000000' }}>
+                          {meanPerformance ? meanPerformance.level : '-'}
+                        </td>
+                        <td className="border border-border dark:border-border p-2 text-center text-sm font-bold" style={{ color: '#fbbf24' }}>
+                          {meanPerformance ? meanPerformance.points : '-'}
+                        </td>
+                      </React.Fragment>
+                    )
+                  })}
+                  <td className="border border-border dark:border-border p-2 text-center font-bold text-foreground dark:text-foreground">
+                    {results.length > 0 ? results.reduce((a, b) => a + (isKakoli ? b.totalPoints : b.total), 0) : '-'}
+                  </td>
+                  <td className="border border-border dark:border-border p-2 text-center font-bold" style={{ color: '#000000' }}>
+                    {classAverage}
+                  </td>
+                  <td className="border border-border dark:border-border p-2"></td>
+                </tr>
+              </tbody>
+            </table>
+              )
+            })()}
+          </div>
+
+          {/* Footer info */}
+          <div style={{ fontSize: '8pt', marginTop: '0.5rem', textAlign: 'center' }}>
+            <div>Total Students: {results.length}</div>
+            <div>Class Average: {classAverage}</div>
+            {teacherName && <div>Class Manager: {teacherName}</div>}
+          </div>
+        </div>
+      )}
+
       {!selectedSessionId && (
         <Card>
           <CardContent className="pt-6">
@@ -4578,8 +4468,11 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                     <Button
                       onClick={() => {
                         const result = whatsappQueue[whatsappCurrentIndex]
-                        const phone = result.learner.parent_phone?.replace(/[^0-9]/g, '')
-                        const formattedPhone = phone?.startsWith('0') ? `254${phone.substring(1)}` : phone
+                        const formattedPhone = whatsappNumber(result.learner.parent_phone)
+                        if (!formattedPhone) {
+                          alert(`${result.learner.name}: ${result.learner.parent_phone} is not a Kenyan mobile number. Correct it on the Learners page.`)
+                          return
+                        }
                         const gradeInfo = getLevelByTotal(result.total, result.subjectsWithMarks, currentClass?.name, currentSchool?.name)
                         const performanceLevel = gradeInfo?.level || '-'
                         
@@ -5016,15 +4909,8 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
       {/* Floating Analysis Button - quick access to the Analysis tab */}
       <FloatingAnalysisButton
         onAnalysisClick={() => {
-          const tabs = document.querySelectorAll('[role="tab"]')
-          const analysisTab = Array.from(tabs).find(tab => tab.textContent?.includes('Analysis')) as HTMLButtonElement | undefined
-          if (analysisTab) {
-            analysisTab.click()
-            // Smoothly scroll the tab content into view
-            setTimeout(() => {
-              analysisTab.scrollIntoView({ behavior: 'smooth', block: 'start' })
-            }, 100)
-          }
+          setActiveTab('analysis')
+          tabsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
         }}
       />
     </div>

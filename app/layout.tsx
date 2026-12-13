@@ -13,7 +13,8 @@ export const metadata: Metadata = {
   title: 'Shuletech Exam System',
   description: 'Multi-school exam marks management system',
   generator: 'v0.app',
-  manifest: '/manifest.json',
+  // The manifest link is added by components/install-app.tsx: each school, and
+  // its admin portal, installs as its own app.
   appleWebApp: {
     capable: true,
     statusBarStyle: 'default',

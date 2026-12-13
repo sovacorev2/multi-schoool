@@ -3,6 +3,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { genderCode } from '@/lib/gender'
 import { getClassAccess, isUuid, logActivity } from '@/lib/server/access'
+import { localMobile } from '@/lib/phone-import'
 
 /**
  * Moves one learner to another class (stream) of the same school.
@@ -176,6 +177,52 @@ export async function updateLearner(
     return { success: false, error: 'Could not update the learner' }
   }
   return { success: true }
+}
+
+/** Save parent phone numbers for learners of one class (file import). Numbers
+ * that are already saved stay unless `replace` is set. Never adds a learner. */
+export async function importParentPhones(
+  classId: string,
+  entries: { learnerId: string; phone: string }[],
+  replace: boolean,
+): Promise<{ success: true; saved: string[] } | { success: false; error: string }> {
+  if (!isUuid(classId)) return { success: false, error: 'Class not found' }
+  if (!Array.isArray(entries) || entries.length === 0) return { success: false, error: 'There are no numbers to save' }
+  if (entries.length > MAX_IMPORT) return { success: false, error: `Import at most ${MAX_IMPORT} numbers at a time` }
+  const r = await classAccessOrError(classId, false)
+  if ('error' in r) return { success: false, error: r.error ?? 'Please log in again.' }
+
+  const phones = new Map<string, string>()
+  for (const e of entries) {
+    const phone = typeof e?.phone === 'string' ? localMobile(e.phone) : null
+    if (!isUuid(e?.learnerId) || !phone) return { success: false, error: 'One of the phone numbers is not right. Choose the file again.' }
+    phones.set(e.learnerId, phone)
+  }
+
+  const supabase = await createClient()
+  const { data: learners, error } = await supabase
+    .from('learners').select('id, parent_phone').eq('class_id', classId).in('id', [...phones.keys()])
+  if (error) return { success: false, error: 'Could not read the class list' }
+  const due = (learners || []).filter((l) => replace === true || !l.parent_phone?.trim())
+
+  const saved: string[] = []
+  for (let i = 0; i < due.length; i += 20) {
+    await Promise.all(due.slice(i, i + 20).map(async (l) => {
+      const { error } = await supabase.from('learners').update({ parent_phone: phones.get(l.id) }).eq('id', l.id).eq('class_id', classId)
+      if (error) console.error('[importParentPhones]', error.message)
+      else saved.push(l.id)
+    }))
+  }
+  if (saved.length > 0) {
+    await logActivity({
+      schoolId: r.access.schoolId,
+      classId,
+      action: 'parent_phones_imported',
+      details: `Imported ${saved.length} parent phone ${saved.length === 1 ? 'number' : 'numbers'}`,
+      actor: r.access.actor,
+    })
+  }
+  return { success: true, saved }
 }
 
 /** Delete a learner (and, through the database, their marks). */

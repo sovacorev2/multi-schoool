@@ -9,7 +9,8 @@ import { useClass } from '@/lib/class-context'
 import { useSchool } from '@/lib/school-context'
 import { addLearners, updateLearner, deleteLearner, moveLearners } from '@/app/actions/learners'
 import { cacheInvalidatePrefix } from '@/lib/query-cache'
-import { Plus, Trash2, Edit2, X, Save, ArrowUpCircle, CheckSquare, Square, Upload, Download } from 'lucide-react'
+import { Plus, Trash2, Edit2, X, Save, ArrowUpCircle, CheckSquare, Square, Upload, Download, Phone } from 'lucide-react'
+import { PhoneImport } from '@/components/phone-import'
 import { Button } from '@/components/ui/button'
 
 interface Class {
@@ -44,6 +45,7 @@ export default function LearnersPage() {
   const [assessmentNumber, setAssessmentNumber] = useState('')
   const [selectedGender, setSelectedGender] = useState('')
   const [parentPhone, setParentPhone] = useState('')
+  const [showPhoneImport, setShowPhoneImport] = useState(false)
   const [birthCertNumber, setBirthCertNumber] = useState('')
   const [isLoading, setIsLoading] = useState(true)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -748,6 +750,12 @@ export default function LearnersPage() {
             <Upload className="w-4 h-4" />
             Import CSV
           </Button>
+          {learners.length > 0 && (
+            <Button onClick={() => setShowPhoneImport(true)} variant="outline" className="flex items-center gap-2">
+              <Phone className="w-4 h-4" />
+              Parent Phones
+            </Button>
+          )}
           <Button
             onClick={() => {
               setShowPromotionMode(!showPromotionMode)
@@ -817,6 +825,20 @@ export default function LearnersPage() {
         </div>
       )}
 
+      {currentClass && (
+        <PhoneImport
+          classId={currentClass.id}
+          className={currentClass.name}
+          learners={learners}
+          open={showPhoneImport}
+          onClose={() => setShowPhoneImport(false)}
+          onSaved={(phones) => {
+            setLearners((prev) => prev.map((l) => (phones[l.id] ? { ...l, parent_phone: phones[l.id] } : l)))
+            cacheInvalidatePrefix('learners:')
+          }}
+        />
+      )}
+
       {/* CSV Import Modal */}
       {showImportModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
@@ -837,7 +859,8 @@ export default function LearnersPage() {
               <p className="text-xs text-gray-500 mt-2">
                 <strong>Required Column:</strong> Name (or "Full Name")<br/>
                 <strong>Optional Columns:</strong> Gender (M/F), Assessment Number, Birth Certificate Number, Parent Phone<br/>
-                <strong>Smart Updates:</strong> If learner with same name exists, missing fields are filled. No duplicates created.<br/>
+                <strong>Smart Updates:</strong> If learner with same name exists, missing fields are filled. A name spelt differently is added as a new learner.<br/>
+                <strong>Only adding phone numbers?</strong> Use the Parent Phones button instead.<br/>
                 Extra columns are ignored automatically.
               </p>
             </div>

@@ -46,7 +46,7 @@ export async function GET(request: NextRequest) {
 
     const appName = school?.name || 'Shuletech'
     const themeColor = school?.primary_color || '#0D9488'
-    const startUrl = school?.code ? schoolLoginPath(school) : '/select-school'
+    const startUrl = school?.code ? schoolLoginPath({ ...school, code: school.code }) : '/select-school'
 
     return NextResponse.json({
       name: `${appName} - Exam System`,
