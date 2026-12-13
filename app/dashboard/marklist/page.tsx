@@ -36,6 +36,7 @@ import { Label } from '@/components/ui/label'
 
 import { ReportStareheStyle } from '@/components/report-starehe-style'
 import { GeneralReport } from '@/components/general-report'
+import { CombinedExams } from '@/components/combined-exams'
 import { FloatingAnalysisButton } from '@/components/floating-analysis-button'
 import { whatsappNumber } from '@/lib/national-exams'
 import { getStoredTeacherId } from '@/lib/teacher-permissions'
@@ -2561,6 +2562,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                   <TabsTrigger value="class-performance" className="text-xs sm:text-sm">Class Analysis</TabsTrigger>
                   <TabsTrigger value="subject-performance" className="text-xs sm:text-sm">Subject Analysis</TabsTrigger>
                   <TabsTrigger value="exam-comparison" className="text-xs sm:text-sm">Comparison</TabsTrigger>
+                  <TabsTrigger value="combined-exams" className="text-xs sm:text-sm">Combined Exams</TabsTrigger>
                   <TabsTrigger value="stream-comparison" className="text-xs sm:text-sm">Stream Analysis</TabsTrigger>
                   <TabsTrigger value="school-performance" className="text-xs sm:text-sm">School Analysis</TabsTrigger>
                 </TabsList>
@@ -3246,6 +3248,18 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
             </TabsContent>
 
             {/* Stream Comparison Tab */}
+            <TabsContent value="combined-exams">
+              {currentClass && currentSchool && selectedSession && (
+                <CombinedExams
+                  currentClass={currentClass}
+                  school={currentSchool}
+                  sessions={sessions}
+                  selected={selectedSession}
+                  attemptPrint={attemptPrint}
+                />
+              )}
+            </TabsContent>
+
             <TabsContent value="stream-comparison">
               <Card>
                 <CardHeader className="flex flex-row items-center justify-between flex-wrap gap-4">
