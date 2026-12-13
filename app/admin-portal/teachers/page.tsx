@@ -36,7 +36,8 @@ export default function TeachersPage() {
   useEffect(() => { loadClasses() }, [loadClasses])
 
   const updateClassTeacher = async (classId: string) => {
-    const teacherName = classTeachers[classId]
+    // Nothing typed: keep the saved name (it used to be erased).
+    const teacherName = classTeachers[classId] ?? classes.find((c) => c.id === classId)?.teacher_name
     const result = await updateClass(classId, { teacher_name: teacherName?.trim() || null })
 
     if (!result.success) {

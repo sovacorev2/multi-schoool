@@ -36,6 +36,7 @@ import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { ClipboardList, Plus, Save, AlertCircle, Lock, Unlock, Clock, Check, Loader2 } from "lucide-react";
 import type { ExamType, Subject, Learner, Mark } from "@/lib/types";
+import { parseMarkInput } from "@/lib/marks-entry";
 import { getStoredTeacherId } from "@/lib/teacher-permissions";
 import { saveMarks, logMarksSubmitted, createExamSession, lockExpiredSessions } from "@/app/actions/marks";
 import { fetchClassRoster, activeOnly, rosterForSession, type RosterRow } from "@/lib/session-learners";
@@ -142,6 +143,10 @@ export default function MarksPage() {
   // Why the last save was refused (shown next to "Save failed")
   const [saveError, setSaveError] = useState<string | null>(null);
   const marksRef = useRef<Record<string, Record<string, number | null>>>({});
+  // What the database holds, to go back to when a typed mark is out of range
+  const savedMarksRef = useRef<Record<string, Record<string, number | null>>>({});
+  // Out-of-range text still in a box, by "learnerId__subjectId". Never saved.
+  const [invalidInputs, setInvalidInputs] = useState<Record<string, string>>({});
   const pendingMarksRef = useRef<Map<string, { learnerId: string; subjectId: string }>>(new Map());
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -302,7 +307,9 @@ export default function MarksPage() {
 
   useEffect(() => {
     async function fetchMarks() {
+      setInvalidInputs({});
       if (!selectedSessionId || !currentClass) {
+        savedMarksRef.current = {};
         setMarks({});
         return;
       }
@@ -324,6 +331,7 @@ export default function MarksPage() {
         marksMap[mark.learner_id][mark.subject_id] = mark.score;
       });
 
+      savedMarksRef.current = marksMap;
       setMarks(marksMap);
       // The learners who belong to this exam: after a promotion, an old
       // exam still lists the learners who sat it, not the new intake.
@@ -379,10 +387,35 @@ export default function MarksPage() {
     setNewSession({ exam_type_id: "", term: "", year: CURRENT_YEAR.toString() });
   };
 
+  const markMin = isLowerGradePointsEntry ? 1 : 0;
+  const markMax = isLowerGradePointsEntry ? 4 : 100;
+  const invalidCount = Object.keys(invalidInputs).length;
+
   const handleMarkChange = (learnerId: string, subjectId: string, value: string) => {
-    const min = isLowerGradePointsEntry ? 1 : 0;
-    const max = isLowerGradePointsEntry ? 4 : 100;
-    const numValue = value === "" ? null : Math.min(max, Math.max(min, Math.round(parseFloat(value) || min)));
+    const key = `${learnerId}__${subjectId}`;
+    const parsed = parseMarkInput(value, markMin, markMax);
+
+    if (parsed.kind === "invalid") {
+      // Show what was typed in red and keep the saved mark. This also drops a
+      // queued save of the digits typed so far (the 85 in "850").
+      setInvalidInputs((prev) => ({ ...prev, [key]: value }));
+      pendingMarksRef.current.delete(key);
+      setMarks((prev) => ({
+        ...prev,
+        [learnerId]: {
+          ...prev[learnerId],
+          [subjectId]: savedMarksRef.current[learnerId]?.[subjectId] ?? null,
+        },
+      }));
+      return;
+    }
+
+    setInvalidInputs((prev) => {
+      if (!(key in prev)) return prev;
+      const { [key]: _fixed, ...rest } = prev;
+      return rest;
+    });
+    const numValue = parsed.kind === "empty" ? null : parsed.value;
 
     setMarks((prev) => ({
       ...prev,
@@ -394,7 +427,7 @@ export default function MarksPage() {
     setHasChanges(true);
 
     // Track only the cell that changed so autosave writes the minimum to the DB
-    pendingMarksRef.current.set(`${learnerId}__${subjectId}`, { learnerId, subjectId });
+    pendingMarksRef.current.set(key, { learnerId, subjectId });
 
     // Debounced autosave: waits 1.5s after the last keystroke, then writes
     if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
@@ -440,23 +473,14 @@ export default function MarksPage() {
         return false;
       }
 
-      // Only upsert marks that actually have a score value (not empty/null)
-      const marksToUpsert = authorizedEntries
-        .map(({ learnerId, subjectId }) => ({
-          session_id: selectedSessionId,
-          learner_id: learnerId,
-          subject_id: subjectId,
-          score: currentMarks[learnerId]?.[subjectId] ?? null,
-          year: session.year,
-          term: session.term,
-          exam_type_id: session.exam_type_id || null,
-        }))
-        .filter(m => m.score !== null && m.score !== undefined && m.score !== '');
+      // A cleared box is sent as null, which removes the saved mark
+      const changes = authorizedEntries.map(({ learnerId, subjectId }) => ({
+        learnerId,
+        subjectId,
+        score: currentMarks[learnerId]?.[subjectId] ?? null,
+      }));
 
-      const result = await saveMarks(
-        selectedSessionId,
-        marksToUpsert.map((m) => ({ learnerId: m.learner_id, subjectId: m.subject_id, score: Number(m.score) }))
-      );
+      const result = await saveMarks(selectedSessionId, changes);
 
       if (!result.success) {
         console.error("[marks] Error saving marks:", result.error);
@@ -464,6 +488,12 @@ export default function MarksPage() {
         return false;
       }
       setSaveError(null);
+      for (const { learnerId, subjectId, score } of changes) {
+        savedMarksRef.current = {
+          ...savedMarksRef.current,
+          [learnerId]: { ...savedMarksRef.current[learnerId], [subjectId]: score },
+        };
+      }
       // Bust the marks cache for this session so the marklist sees fresh data
       cacheInvalidate(`marks:${selectedSessionId}`)
       return true;
@@ -759,7 +789,7 @@ export default function MarksPage() {
                 </CardTitle>
                 {isLowerGradePointsEntry && (
                   <p className="text-xs text-muted-foreground mt-1">
-                    Enter performance points (1-4): 4=EE, 3=AE, 2=ME, 1=BE
+                    Enter performance points (1-4): 4=EE, 3=ME, 2=AE, 1=BE
                   </p>
                 )}
               </div>
@@ -882,17 +912,16 @@ export default function MarksPage() {
                               <TableCell key={subject.id} className="p-1 opacity-100">
                                 <Input
                                   type="number"
-                                  min={isLowerGradePointsEntry ? "1" : "0"}
-                                  max={isLowerGradePointsEntry ? "4" : "100"}
-                                  className="w-full text-center h-9"
-                                  value={learnerMarks[subject.id] ?? ""}
-                                  onChange={(e) =>
-                                    handleMarkChange(
-                                      learner.id,
-                                      subject.id,
-                                      e.target.value
-                                    )
-                                  }
+                                  min={markMin}
+                                  max={markMax}
+                                  className={`w-full text-center h-9 ${invalidInputs[`${learner.id}__${subject.id}`] !== undefined ? "border-red-500 text-red-600 ring-1 ring-red-500" : ""}`}
+                                  aria-invalid={invalidInputs[`${learner.id}__${subject.id}`] !== undefined}
+                                  value={invalidInputs[`${learner.id}__${subject.id}`] ?? learnerMarks[subject.id] ?? ""}
+                                  onChange={(e) => {
+                                    // Half-typed text such as "8e" reads as empty; it must not clear a mark
+                                    if (e.target.validity.badInput) return;
+                                    handleMarkChange(learner.id, subject.id, e.target.value);
+                                  }}
                                   placeholder={isLowerGradePointsEntry ? "1-4" : "-"}
                                   disabled={canEdit}
                                   title={!isAssigned && pinManagementEnabled ? 'Not assigned to you' : overrideDeadline ? `Your deadline for this subject: ${new Date(overrideDeadline).toLocaleString()}` : editStatus.editable ? 'Exam closed - cannot edit' : isLowerGradePointsEntry ? 'Enter performance points (1-4)' : ''}
@@ -915,6 +944,16 @@ export default function MarksPage() {
             )}
           </CardContent>
         </Card>
+      )}
+
+      {invalidCount > 0 && (
+        <Alert variant="destructive" role="alert">
+          <AlertCircle className="h-4 w-4" />
+          <AlertTitle>{invalidCount === 1 ? "1 mark was not saved" : `${invalidCount} marks were not saved`}</AlertTitle>
+          <AlertDescription>
+            Marks must be from {markMin} to {markMax}. Correct the boxes shown in red.
+          </AlertDescription>
+        </Alert>
       )}
 
       {/* Sticky bottom save bar - always reachable while scrolling through marks */}

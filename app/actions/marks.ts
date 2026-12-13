@@ -15,7 +15,8 @@ const MAX_ENTRIES = 3000
 export interface MarkEntry {
   learnerId: string
   subjectId: string
-  score: number
+  /** null removes the mark (the teacher cleared the box) */
+  score: number | null
 }
 
 interface SessionRow {
@@ -35,7 +36,7 @@ function sessionOpen(s: SessionRow, now: number): boolean {
 }
 
 /**
- * Save (insert or update) marks for one exam session.
+ * Save (insert, update or clear) marks for one exam session.
  * Same rules as the marks page: a subject is editable when the session is
  * open (not locked, deadline not passed), or when the admin granted that
  * subject a deadline extension that has not expired yet.
@@ -51,6 +52,10 @@ export async function saveMarks(
   const clean: MarkEntry[] = []
   for (const e of entries) {
     if (!e || !isUuid(e.learnerId) || !isUuid(e.subjectId)) return { success: false, error: 'Invalid mark entry' }
+    if (e.score === null) {
+      clean.push({ learnerId: e.learnerId, subjectId: e.subjectId, score: null })
+      continue
+    }
     const score = typeof e.score === 'number' ? e.score : Number.NaN
     if (!Number.isFinite(score) || score < 0 || score > 100) return { success: false, error: 'Marks must be between 0 and 100' }
     clean.push({ learnerId: e.learnerId, subjectId: e.subjectId, score })
@@ -96,7 +101,7 @@ export async function saveMarks(
     if (!editable) return { success: false, error: 'This exam is locked or its deadline has passed.' }
   }
 
-  const rows = clean.map((e) => ({
+  const rows = clean.filter((e) => e.score !== null).map((e) => ({
     session_id: session.id,
     learner_id: e.learnerId,
     subject_id: e.subjectId,
@@ -105,12 +110,32 @@ export async function saveMarks(
     term: session.term,
     exam_type_id: session.exam_type_id || null,
   }))
-  const { error } = await supabase.from('marks').upsert(rows, { onConflict: 'session_id,learner_id,subject_id' })
-  if (error) {
-    console.error('[saveMarks]', error.message)
-    return { success: false, error: 'Could not save marks. Please try again.' }
+  if (rows.length > 0) {
+    const { error } = await supabase.from('marks').upsert(rows, { onConflict: 'session_id,learner_id,subject_id' })
+    if (error) {
+      console.error('[saveMarks]', error.message)
+      return { success: false, error: 'Could not save marks. Please try again.' }
+    }
   }
-  return { success: true, saved: rows.length }
+
+  // Cleared marks: one delete per subject, limited to this exam session.
+  const clearedBySubject = new Map<string, string[]>()
+  for (const e of clean) {
+    if (e.score === null) clearedBySubject.set(e.subjectId, [...(clearedBySubject.get(e.subjectId) ?? []), e.learnerId])
+  }
+  for (const [subjectId, cleared] of clearedBySubject) {
+    const { error } = await supabase
+      .from('marks')
+      .delete()
+      .eq('session_id', session.id)
+      .eq('subject_id', subjectId)
+      .in('learner_id', cleared)
+    if (error) {
+      console.error('[saveMarks] clear', error.message)
+      return { success: false, error: 'Could not clear a mark. Please try again.' }
+    }
+  }
+  return { success: true, saved: clean.length }
 }
 
 /** One audit entry when a teacher presses Save (autosave does not log). */

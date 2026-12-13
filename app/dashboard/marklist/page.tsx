@@ -147,6 +147,8 @@ export default function MarklistPage() {
       marks: { [subjectId: string]: number | null }
       total: number
       average: number
+      totalPoints: number
+      subjectsWithMarks: number
       rank: number
     }[]
   } | null>(null)
@@ -917,6 +919,8 @@ export default function MarklistPage() {
         marks: { [subjectId: string]: number | null }
         total: number
         average: number
+        totalPoints: number
+        subjectsWithMarks: number
       }[] = []
 
       for (const cls of streamClasses) {
@@ -1464,7 +1468,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
   // results is already sorted by rank, so each bracket's learners come out
   // best-first - the clickable Grade Distribution cards list them directly.
   const learnersWithLevel = results
-    .map(r => ({ result: r, level: getLevelByTotal(r.total, subjects.length, currentClass?.name, currentSchool?.name)?.level }))
+    .map(r => ({ result: r, level: getLevelByTotal(r.total, r.subjectsWithMarks, currentClass?.name, currentSchool?.name)?.level }))
     .filter((x): x is { result: LearnerResult; level: string } => !!x.level)
   const gradeDistribution = gradeDistributionLevels.map(level => {
     const members = learnersWithLevel
@@ -1611,7 +1615,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
         }
       }).join('')
       
-      const avgPerformanceLevel = getLevelByTotal(result.total, subjects.length, currentClass?.name, currentSchool?.name)
+      const avgPerformanceLevel = getLevelByTotal(result.total, result.subjectsWithMarks, currentClass?.name, currentSchool?.name)
       return `<tr style="background: ${idx % 2 === 0 ? '#fff' : '#f3f4f6'};">
         <td style="border: 1px solid #333; padding: ${cellPad}; text-align: center; font-size: ${baseFontSize}px;">${idx + 1}</td>
         <td style="border: 1px solid #333; padding: ${cellPad}; text-align: left; font-size: ${nameFontSize}px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${result.learner.name}</td>
@@ -1994,7 +1998,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
               <h3>Bottom 5 Performers</h3>
               <table>
                 <tr><th>Rank</th><th>Name</th><th>Total</th><th>Avg</th></tr>
-                ${bottomPerformers.map((r, i) => `<tr><td style="text-align:center">${results.length - 4 + i}</td><td>${r.learner.name}</td><td style="text-align:center">${r.total}</td><td style="text-align:center">${r.average.toFixed(1)}</td></tr>`).join('')}
+                ${bottomPerformers.map((r) => `<tr><td style="text-align:center">${r.rank}</td><td>${r.learner.name}</td><td style="text-align:center">${r.total}</td><td style="text-align:center">${r.average.toFixed(1)}</td></tr>`).join('')}
               </table>
             </div>
           </div>
@@ -2653,7 +2657,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                     <td className="border border-border dark:border-border p-2 text-center font-bold text-foreground dark:text-foreground">{isKakoli ? result.totalPoints : result.total}</td>
                     <td className="border border-border dark:border-border p-2 text-center font-bold" style={{ color: '#000000' }}>
                       {(() => {
-                        const avgPerformanceLevel = getLevelByTotal(result.total, subjects.length, currentClass?.name, currentSchool?.name)
+                        const avgPerformanceLevel = getLevelByTotal(result.total, result.subjectsWithMarks, currentClass?.name, currentSchool?.name)
                         return avgPerformanceLevel ? avgPerformanceLevel.level : '-'
                       })()}
                     </td>
@@ -2801,7 +2805,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                             <td className="border border-gray-500 p-2 text-center font-bold">{result.total}</td>
                             <td className="border border-gray-500 p-2 text-center font-bold" style={{ color: '#000000' }}>
                               {(() => {
-                                const avgPerformanceLevel = getLevelByTotal(result.total, subjects.length, currentClass?.name, currentSchool?.name)
+                                const avgPerformanceLevel = getLevelByTotal(result.total, result.subjectsWithMarks, currentClass?.name, currentSchool?.name)
                                 return avgPerformanceLevel ? avgPerformanceLevel.level : '-'
                               })()}
                             </td>
@@ -2863,7 +2867,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                                     onClick={() => {
                                       const phone = result.learner.parent_phone?.replace(/[^0-9]/g, '')
                                       const formattedPhone = phone?.startsWith('0') ? `254${phone.substring(1)}` : phone
-                                      const gradeInfo = getLevelByTotal(result.total, subjects.length, currentClass?.name, currentSchool?.name)
+                                      const gradeInfo = getLevelByTotal(result.total, result.subjectsWithMarks, currentClass?.name, currentSchool?.name)
                                       const performanceLevel = gradeInfo?.level || '-'
                                       
                                       // Build subject details
@@ -2913,7 +2917,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                                     size="sm"
                                     variant="outline"
                                     onClick={async () => {
-                                      const gradeInfo = getLevelByTotal(result.total, subjects.length, currentClass?.name, currentSchool?.name)
+                                      const gradeInfo = getLevelByTotal(result.total, result.subjectsWithMarks, currentClass?.name, currentSchool?.name)
                                       const performanceLevel = gradeInfo?.level || '-'
                                       const subjectDetails = subjects.map(subject => {
                                         const score = result.marks[subject.id]
@@ -3182,7 +3186,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                               </thead>
                               <tbody>
                                 {list.map((r, i) => {
-                                  const lvl = getLevelByTotal(r.total, subjects.length, currentClass?.name, currentSchool?.name)?.level
+                                  const lvl = getLevelByTotal(r.total, r.subjectsWithMarks, currentClass?.name, currentSchool?.name)?.level
                                   return (
                                     <tr key={r.learner.id} className={i % 2 === 0 ? 'bg-card' : 'bg-slate-50 dark:bg-slate-900/20'}>
                                       <td className="p-2">{r.rank}</td>
@@ -3248,7 +3252,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                           </thead>
                           <tbody>
                             {topPerformers.map((r, i) => {
-                              const performanceLevel = getLevelByTotal(r.total, subjects.length, currentClass?.name, currentSchool?.name)
+                              const performanceLevel = getLevelByTotal(r.total, r.subjectsWithMarks, currentClass?.name, currentSchool?.name)
                               return (
                                 <tr key={r.learner.id} className="border-t border-green-200">
                                   <td className="p-2">{i + 1}</td>
@@ -3275,11 +3279,11 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                             </tr>
                           </thead>
                           <tbody>
-                            {bottomPerformers.map((r, i) => {
-                              const performanceLevel = getLevelByTotal(r.total, subjects.length, currentClass?.name, currentSchool?.name)
+                            {bottomPerformers.map((r) => {
+                              const performanceLevel = getLevelByTotal(r.total, r.subjectsWithMarks, currentClass?.name, currentSchool?.name)
                               return (
                                 <tr key={r.learner.id} className="border-t border-red-200">
-                                  <td className="p-2">{results.length - 4 + i}</td>
+                                  <td className="p-2">{r.rank}</td>
                                   <td className="p-2">{r.learner.name}</td>
                                   <td className="p-2 text-center font-semibold">{r.total}</td>
                                   <td className="p-2 text-center font-semibold" style={{ color: '#000000' }}>{performanceLevel ? performanceLevel.level : '-'}</td>
@@ -3787,7 +3791,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                                 }
                               }).join('')
                               
-                              const overallLevel = getLevelByTotal((learner as any).total ?? 0, subjects.length, currentClass?.name, currentSchool?.name)?.level || '-'
+                              const overallLevel = getLevelByTotal(learner.total, learner.subjectsWithMarks, currentClass?.name, currentSchool?.name)?.level || '-'
                               
                               return `
                                 <tr style="background: ${rowBg};">
@@ -3826,7 +3830,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                                 ? (combinedMarklistData.learners.reduce((a, l) => a + ((l as any).totalPoints ?? 0), 0) / learnerCount).toFixed(1)
                                 : Math.round(combinedMarklistData.learners.reduce((a, l) => a + l.total, 0) / learnerCount)
                             const meanOverallLevel = learnerCount > 0
-                              ? (getLevelByTotal(combinedMarklistData.learners.reduce((a, l) => a + l.total, 0) / learnerCount, subjects.length, currentClass?.name, currentSchool?.name)?.level || '-')
+                              ? (getLevelByTotal(combinedMarklistData.learners.reduce((a, l) => a + l.total, 0) / learnerCount, combinedMarklistData.learners.reduce((a, l) => a + l.subjectsWithMarks, 0) / learnerCount, currentClass?.name, currentSchool?.name)?.level || '-')
                               : '-'
 
                             const meanRow = `
@@ -4266,7 +4270,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                                 ))}
                                 <td className="border border-gray-300 px-3 py-2 text-center font-semibold">{isKakoli ? (learner as any).totalPoints : learner.total}</td>
                                 <td className="border border-gray-300 px-3 py-2 text-center font-semibold" style={{ color: '#000000' }}>
-                                  {getLevelByAverageMark((learner as any).total ?? 0, subjects.length, currentClass?.name, currentSchool?.name)?.level || '-'}
+                                  {getLevelByAverageMark(learner.total, learner.subjectsWithMarks, currentClass?.name, currentSchool?.name)?.level || '-'}
                                 </td>
                                 <td className="border border-gray-300 px-3 py-2 text-center font-semibold">{learner.rank}</td>
                               </tr>
@@ -4294,7 +4298,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                               </td>
                               <td className="border border-gray-300 px-3 py-2 text-center" style={{ color: '#000000' }}>
                                 {combinedMarklistData.learners.length > 0
-                                  ? (getLevelByAverageMark(combinedMarklistData.learners.reduce((a, l) => a + l.total, 0) / combinedMarklistData.learners.length, subjects.length, currentClass?.name, currentSchool?.name)?.level || '-')
+                                  ? (getLevelByAverageMark(combinedMarklistData.learners.reduce((a, l) => a + l.total, 0), combinedMarklistData.learners.reduce((a, l) => a + l.subjectsWithMarks, 0), currentClass?.name, currentSchool?.name)?.level || '-')
                                   : '-'}
                               </td>
                               <td className="border border-gray-300 px-3 py-2 text-center">-</td>
@@ -4642,7 +4646,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                         const result = whatsappQueue[whatsappCurrentIndex]
                         const phone = result.learner.parent_phone?.replace(/[^0-9]/g, '')
                         const formattedPhone = phone?.startsWith('0') ? `254${phone.substring(1)}` : phone
-                        const gradeInfo = getLevelByTotal(result.total, subjects.length, currentClass?.name, currentSchool?.name)
+                        const gradeInfo = getLevelByTotal(result.total, result.subjectsWithMarks, currentClass?.name, currentSchool?.name)
                         const performanceLevel = gradeInfo?.level || '-'
                         
                         const subjectDetails = subjects.map(subject => {
@@ -4730,7 +4734,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
         const isDone = smsCurrentIndex >= smsQueue.length
 
         const buildMessage = (result: LearnerResult) => {
-          const gradeInfo = getLevelByTotal(result.total, subjects.length, currentClass?.name, currentSchool?.name)
+          const gradeInfo = getLevelByTotal(result.total, result.subjectsWithMarks, currentClass?.name, currentSchool?.name)
           const performanceLevel = gradeInfo?.level || '-'
           const subjectDetails = subjects.map(subject => {
             const score = result.marks[subject.id]

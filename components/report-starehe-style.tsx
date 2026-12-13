@@ -432,7 +432,10 @@ export function ReportStareheStyle({
 
               const subjectData = subjects.map(subject => {
                 const score = report.marks[subject.id]
-                const perf = getCBCPerformanceLevel(score || 0, className, currentSchool?.name)
+                // No mark: no level and no points (it used to print BE2, 1 point)
+                const perf = score === null || score === undefined
+                  ? { level: '-', points: 0 }
+                  : getCBCPerformanceLevel(score, className, currentSchool?.name)
                 const remarks = getCBCRemarks(score, className, currentSchool?.name)
                 return { subject, score, level: perf.level, points: perf.points, remarks }
               })
@@ -443,8 +446,10 @@ export function ReportStareheStyle({
               const meanMark = report.average
               // Use getLevelByTotal so school-specific absolute scales (e.g. St Mary's Nambale)
               // are applied correctly. Falls back to average-based grading for all other schools.
-              const meanPerf = getLevelByTotal(report.total, subjects.length, className, currentSchool?.name)
-                ?? getCBCPerformanceLevel(meanMark, className, currentSchool?.name)
+              // Only subjects with a mark count, the same as MEAN MARKS.
+              const subjectsSat = subjectData.filter(s => s.score !== null && s.score !== undefined).length
+              const meanPerf = getLevelByTotal(report.total, subjectsSat, className, currentSchool?.name)
+                ?? { level: '-', points: 0 }
 
               return (
                 <div key={report.learner.id || idx} className="bg-white page-break" style={{ padding: '12px', minHeight: '100vh', pageBreakInside: 'avoid', fontFamily: 'Times New Roman, serif' }}>
@@ -525,7 +530,7 @@ export function ReportStareheStyle({
                           <td style={{ border: '1px solid #666', padding: '7px', textAlign: 'left', fontWeight: 'bold', fontSize: '12px' }}>{item.subject.name.toUpperCase()}</td>
                           <td style={{ border: '1px solid #666', padding: '7px', textAlign: 'center', fontSize: '12px' }}>{item.score ?? '-'}</td>
                           <td style={{ border: '1px solid #666', padding: '7px', textAlign: 'center', fontWeight: 'bold', fontSize: '12px' }}>{item.level}</td>
-                          <td style={{ border: '1px solid #666', padding: '7px', textAlign: 'center', fontSize: '12px' }}>{item.points}</td>
+                          <td style={{ border: '1px solid #666', padding: '7px', textAlign: 'center', fontSize: '12px' }}>{item.level === '-' ? '-' : item.points}</td>
                           {/* Hide CLASS POS cell for individual reports */}
                           {reports.length > 1 && (
                             <td style={{ border: '1px solid #666', padding: '7px', textAlign: 'center', fontSize: '12px' }}>{report.subjectPositions?.[item.subject.id] || '-'}/{totalStudents}</td>
