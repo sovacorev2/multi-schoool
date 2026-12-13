@@ -1,5 +1,6 @@
 'use client'
 
+import { termLabel } from '@/lib/term-history'
 import React from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useEffect, useState, useCallback } from 'react'
@@ -256,7 +257,7 @@ export default function PrintStreamComparisonPage() {
               STREAM COMPARISON REPORT - {baseClassName.toUpperCase()}
             </div>
             <div style={{ fontSize: '10px', color: '#333', marginTop: '5px' }}>
-              {sessionInfo?.exam_types?.name?.toUpperCase()} | TERM {sessionInfo?.term} | {sessionInfo?.year}
+              {sessionInfo?.exam_types?.name?.toUpperCase()} | {termLabel(sessionInfo?.term).toUpperCase()} | {sessionInfo?.year}
             </div>
           </div>
 

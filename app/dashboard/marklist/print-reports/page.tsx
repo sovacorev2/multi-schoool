@@ -1,5 +1,6 @@
 'use client'
 
+import { termLabel } from '@/lib/term-history'
 import { useSearchParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
@@ -229,7 +230,7 @@ export default function PrintReportsPage() {
                 {currentSchool?.name || 'School'}
               </h1>
               <div style={{ fontSize: '10px', fontWeight: '600', color: '#000' }}>
-                SCHOOL REPORT FORM {sessionInfo?.year} | {sessionInfo?.exam_types?.name?.toUpperCase()} | TERM {sessionInfo?.term} | {className}
+                SCHOOL REPORT FORM {sessionInfo?.year} | {sessionInfo?.exam_types?.name?.toUpperCase()} | {termLabel(sessionInfo?.term).toUpperCase()} | {className}
               </div>
             </div>
 

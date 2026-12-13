@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildTermHistory } from '../lib/term-history.ts'
+import { buildTermHistory, termLabel } from '../lib/term-history.ts'
 
 const exam = (term, id, name, display_order) => ({ term, exam_type_id: id, exam_types: { name, display_order } })
 const mark = (learner_id, score, sessions) => ({ learner_id, score, sessions })
@@ -25,4 +25,11 @@ test('each learner gets their own average over the subjects they sat', () => {
 
 test('marks with no exam are ignored', () => {
   assert.deepEqual(buildTermHistory([mark('a', 60, null), mark('a', 60, { term: 'Term 1', exam_type_id: null, exam_types: null })]), {})
+})
+
+test('a term heading never says "Term" twice', () => {
+  assert.equal(termLabel('Term 3'), 'Term 3')
+  assert.equal(termLabel('3'), 'Term 3')
+  assert.equal(termLabel(2), 'Term 2')
+  assert.equal(termLabel(null), 'Term')
 })

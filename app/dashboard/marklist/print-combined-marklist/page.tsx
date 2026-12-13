@@ -1,5 +1,6 @@
 'use client'
 
+import { termLabel } from '@/lib/term-history'
 import { useSearchParams } from 'next/navigation'
 import React, { useEffect, useState, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
@@ -275,7 +276,7 @@ export default function PrintCombinedMarklistPage() {
               COMBINED MARKLIST - {baseClassName.toUpperCase()} (ALL STREAMS)
             </div>
             <div style={{ fontSize: '10px', color: '#333', marginTop: '3px' }}>
-              {sessionInfo?.exam_types?.name?.toUpperCase()} | TERM {sessionInfo?.term} | {sessionInfo?.year}
+              {sessionInfo?.exam_types?.name?.toUpperCase()} | {termLabel(sessionInfo?.term).toUpperCase()} | {sessionInfo?.year}
             </div>
           </div>
 

@@ -16,7 +16,7 @@ import { isNetworkError, getFallbackData, cacheFallbackData } from '@/lib/fallba
 import { cachedFetch, cacheInvalidatePrefix, TTL } from '@/lib/query-cache'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { fetchGradeRanking } from '@/lib/grade-ranking'
-import { buildTermHistory } from '@/lib/term-history'
+import { buildTermHistory, termLabel } from '@/lib/term-history'
 import { yearOptions } from '@/lib/school-year'
 import { Button } from '@/components/ui/button'
 import {
@@ -1762,7 +1762,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
           <h1>${currentSchool?.name || 'School'}</h1>
           <h2>FULL LEARNER COMPARISON</h2>
           <div class="info">
-            ${gradeName} | ${examType} - Term ${term} ${year} | Generated: ${new Date().toLocaleDateString()}
+            ${gradeName} | ${examType} - ${termLabel(term)} ${year} | Generated: ${new Date().toLocaleDateString()}
           </div>
           
           <table>
@@ -1861,13 +1861,13 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
             <div class="comparison-row">
               <div class="exam-col">
                 <strong>${comparisonData.previousSession?.name}</strong><br/>
-                Term ${comparisonData.previousSession?.term} ${comparisonData.previousSession?.year}<br/>
+                ${termLabel(comparisonData.previousSession?.term)} ${comparisonData.previousSession?.year}<br/>
                 <strong>Class Mean: ${comparisonData.previousClassAvg}</strong>
               </div>
               <div class="vs-col">VS</div>
               <div class="exam-col">
                 <strong>${comparisonData.currentSession?.name}</strong><br/>
-                Term ${comparisonData.currentSession?.term} ${comparisonData.currentSession?.year}<br/>
+                ${termLabel(comparisonData.currentSession?.term)} ${comparisonData.currentSession?.year}<br/>
                 <strong>Class Mean: ${comparisonData.currentClassAvg}</strong>
               </div>
             </div>
@@ -3402,7 +3402,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
   <div class="header">
     <h1>${currentSchool?.name || 'School'}</h1>
     <h2>${selectedBaseClass} - COMBINED MARKLIST</h2>
-    <p>${selectedSession?.exam_types?.name || 'Examination'} - Term ${selectedSession?.term || ''}, ${selectedSession?.year || ''}</p>
+    <p>${selectedSession?.exam_types?.name || 'Examination'} - ${termLabel(selectedSession?.term)}, ${selectedSession?.year || ''}</p>
   </div>
   
   <table>
@@ -3507,7 +3507,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
   <div style="text-align: center; margin-bottom: 15px; border-bottom: 2px solid #333; padding-bottom: 10px;">
     <h1 style="font-size: 16px; font-weight: bold; margin-bottom: 5px;">${currentSchool?.name || 'School'}</h1>
     <h2 style="font-size: 14px; font-weight: 600;">${selectedBaseClass} STREAM COMPARISON REPORT</h2>
-    <p style="font-size: 11px; color: #666;">${selectedSession?.exam_types?.name || 'Exam'} - Term ${selectedSession?.term || ''}, ${selectedSession?.year || ''}</p>
+    <p style="font-size: 11px; color: #666;">${selectedSession?.exam_types?.name || 'Exam'} - ${termLabel(selectedSession?.term)}, ${selectedSession?.year || ''}</p>
   </div>
   <h3 style="font-size: 12px; font-weight: bold; margin-bottom: 8px; background: #f3f4f6; padding: 6px;">STREAM PERFORMANCE OVERVIEW</h3>
   <table style="font-size: 11px;">

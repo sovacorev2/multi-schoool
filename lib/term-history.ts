@@ -46,3 +46,9 @@ export function buildTermHistory(marks: HistoryMark[]): Record<string, HistoryEx
   }
   return out
 }
+
+/** Terms are saved as "Term 1", so headings must not add the word again. */
+export const termLabel = (term: string | number | null | undefined): string => {
+  const text = String(term ?? '').trim()
+  return !text ? 'Term' : /^term/i.test(text) ? text : `Term ${text}`
+}

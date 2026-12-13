@@ -1,5 +1,6 @@
 'use client'
 
+import { termLabel } from '@/lib/term-history'
 import { useSchool } from '@/lib/school-context'
 import { getSubjectDisplay } from '@/lib/subject-utils'
 import { useEffect, useRef, useState } from 'react'
@@ -492,7 +493,7 @@ export function ReportStareheStyle({
                   {/* Report Title Box with Exam Type */}
                   <div style={{ textAlign: 'center', marginBottom: '8px' }}>
                     <div style={{ border: '2px solid #000', display: 'inline-block', padding: '4px 12px', fontSize: '11px', fontWeight: 'bold' }}>
-                      PROGRESS REPORT - TERM {sessionInfo?.term || 'N/A'}, {sessionInfo?.year || 'N/A'}
+                      PROGRESS REPORT - {termLabel(sessionInfo?.term).toUpperCase()}, {sessionInfo?.year || 'N/A'}
                     </div>
                     {sessionInfo?.exam_types?.name && (
                       <div style={{ fontSize: '9px', fontWeight: 'bold', color: '#003366', marginTop: '2px' }}>

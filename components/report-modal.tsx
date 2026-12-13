@@ -1,5 +1,6 @@
 'use client'
 
+import { termLabel } from '@/lib/term-history'
 import { Button } from '@/components/ui/button'
 import { useSchool } from '@/lib/school-context'
 import { X, Printer, Download } from 'lucide-react'
@@ -192,7 +193,7 @@ export function ReportModal({
                       {currentSchool?.name || 'School'}
                     </h1>
                     <div className="info" style={{ fontSize: '10px', fontWeight: 600 }}>
-                      SCHOOL REPORT FORM {sessionInfo?.year || 'N/A'} | {sessionInfo?.exam_types?.name?.toUpperCase() || 'EXAM'} | TERM {sessionInfo?.term || 'N/A'} | {className}
+                      SCHOOL REPORT FORM {sessionInfo?.year || 'N/A'} | {sessionInfo?.exam_types?.name?.toUpperCase() || 'EXAM'} | {termLabel(sessionInfo?.term).toUpperCase()} | {className}
                     </div>
                   </div>
 
