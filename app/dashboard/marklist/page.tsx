@@ -5151,6 +5151,7 @@ function StreamTransfersContent({ currentClass, allClasses, subjects }: any) {
     try {
       const result = await transferLearner(learnerId, destinationStreamId)
       if (result.success) {
+        cacheInvalidatePrefix('learners:')
         const destinationName = allClasses.find(c => c.id === destinationStreamId)?.name
         const learnerName = streamLearners.find(l => l.id === learnerId)?.name
         setSuccessMessage(`${learnerName} transferred to ${destinationName}`)

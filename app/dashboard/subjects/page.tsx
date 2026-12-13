@@ -5,6 +5,7 @@ import React from "react"
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { addSubject, renameSubject, deleteSubject } from '@/app/actions/subjects'
+import { cacheInvalidatePrefix } from '@/lib/query-cache'
 import { useClass } from '@/lib/class-context'
 import { Plus, Trash2, Edit2 } from 'lucide-react'
 import type { Subject } from '@/lib/types'
@@ -127,6 +128,8 @@ export default function SubjectsPage() {
         alert(result.error || 'Could not add the subject')
         return
       }
+      // The other pages keep the subject list for 5 minutes; make them reload it
+      cacheInvalidatePrefix('subjects:')
       if (result.subject) {
         setSubjects([...subjects, result.subject])
         setSubjectName('')
@@ -147,6 +150,7 @@ export default function SubjectsPage() {
         alert(result.error || 'Could not delete the subject')
         return
       }
+      cacheInvalidatePrefix('subjects:')
       setSubjects(subjects.filter((s) => s.id !== subjectId))
     } catch (error) {
       console.error('Error deleting subject:', error)
@@ -169,6 +173,7 @@ export default function SubjectsPage() {
         alert(result.error || 'Could not rename the subject')
         return
       }
+      cacheInvalidatePrefix('subjects:')
 
       setSubjects(
         subjects.map((s) =>

@@ -8,6 +8,7 @@ import { getActivityLogs } from '@/app/actions/activity'
 import { useClass } from '@/lib/class-context'
 import { useSchool } from '@/lib/school-context'
 import { addLearners, updateLearner, deleteLearner, moveLearners } from '@/app/actions/learners'
+import { cacheInvalidatePrefix } from '@/lib/query-cache'
 import { Plus, Trash2, Edit2, X, Save, ArrowUpCircle, CheckSquare, Square, Upload, Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
@@ -242,6 +243,7 @@ export default function LearnersPage() {
         return
       }
 
+      cacheInvalidatePrefix('learners:')
       // Track recently promoted learners (the move is logged on the server)
       const now = new Date().toISOString()
 
@@ -341,6 +343,8 @@ export default function LearnersPage() {
         alert(`Error adding learner: ${result.error}`)
         return
       }
+      // The other pages keep the class list for 5 minutes; make them reload it
+      cacheInvalidatePrefix('learners:')
       const data = result.learners
       
       if (data) {
@@ -373,6 +377,7 @@ export default function LearnersPage() {
         alert(result.error || 'Could not delete the learner')
         return
       }
+      cacheInvalidatePrefix('learners:')
       setLearners(learners.filter((l) => l.id !== learnerId))
     } catch (error) {
       console.error('Error deleting learner:', error)
@@ -413,6 +418,7 @@ export default function LearnersPage() {
         alert(result.error || 'Could not update the learner')
         return
       }
+      cacheInvalidatePrefix('learners:')
 
       setLearners(learners.map(l => 
         l.id === learnerId 
@@ -691,6 +697,8 @@ export default function LearnersPage() {
           }
         }
       }
+
+      cacheInvalidatePrefix('learners:')
 
       let message = `Successfully imported: ${newCount} new learner(s)`
       if (updateCount > 0) message += `, ${updateCount} updated with missing data`

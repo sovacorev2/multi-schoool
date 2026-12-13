@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useSchool } from '@/lib/school-context'
 import { transferLearner } from '@/app/actions/learners'
+import { cacheInvalidatePrefix } from '@/lib/query-cache'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -72,6 +73,7 @@ export default function StreamTransfersPage() {
     try {
       const result = await transferLearner(learnerId, newClassId)
       if (result.success) {
+        cacheInvalidatePrefix('learners:')
         setSuccessMessage('Learner transferred successfully')
         // Refresh learners list
         const refreshResponse = await fetch(`/api/learners?class_id=${selectedClassId}`)
