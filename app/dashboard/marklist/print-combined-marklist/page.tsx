@@ -5,6 +5,7 @@ import React, { useEffect, useState, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useSchool } from '@/lib/school-context'
 import { cachedFetch, TTL } from '@/lib/query-cache'
+import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { groupRostersBySession } from '@/lib/session-learners'
 import { getSubjectDisplay } from '@/lib/subject-utils'
 import { getGradeLevelByClass } from '@/lib/grading-utils'
@@ -34,6 +35,7 @@ export default function PrintCombinedMarklistPage() {
   // the main marklist table.
   const isKakoli = currentSchool?.code?.toLowerCase() === 'kakoli' || currentSchool?.name?.toLowerCase().includes('kakoli')
   const [learners, setLearners] = useState<LearnerData[]>([])
+  const [loadFailed, setLoadFailed] = useState(false)
   const [subjects, setSubjects] = useState<SubjectData[]>([])
   const [baseClassName, setBaseClassName] = useState('')
   const [sessionInfo, setSessionInfo] = useState<any>(null)
@@ -47,6 +49,7 @@ export default function PrintCombinedMarklistPage() {
     if (!sessionId || !baseClass || !currentSchool?.id) return
 
     setBaseClassName(baseClass)
+    setLoadFailed(false)
 
     try {
       // Get session info
@@ -99,7 +102,9 @@ export default function PrintCombinedMarklistPage() {
       const sessionIds = streamSessions.map((s: any) => s.id)
       const allMarksData = sessionIds.length > 0
         ? await cachedFetch(`marks:batch:${sessionIds.join(',')}`, () =>
-            supabase.from('marks').select('learner_id, subject_id, score, session_id').in('session_id', sessionIds).then(r => r.data ?? []),
+            fetchAllRows<{ learner_id: string; subject_id: string; score: number | null; session_id: string }>((from, to) =>
+              supabase.from('marks').select('learner_id, subject_id, score, session_id').in('session_id', sessionIds).order('id').range(from, to)
+            ),
             TTL.MARKS)
         : []
       // Per stream: the learners who sat this exam (see lib/promotion.ts)
@@ -167,6 +172,7 @@ export default function PrintCombinedMarklistPage() {
       setSubjects(Array.from(allSubjectsMap.values()).sort((a, b) => a.name.localeCompare(b.name)))
     } catch (err) {
       console.error('Error fetching combined marklist:', err)
+      setLoadFailed(true)
     } finally {
       setLoading(false)
     }
@@ -181,6 +187,14 @@ export default function PrintCombinedMarklistPage() {
       setTimeout(() => window.print(), 500)
     }
   }, [loading, learners])
+
+  if (loadFailed) {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="text-lg text-red-600">The combined marklist could not be loaded. Please reload the page.</div>
+      </div>
+    )
+  }
 
   if (loading) {
     return (

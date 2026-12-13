@@ -2291,26 +2291,17 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                     
                     if (learnerIds.length > 0) {
                       try {
-                        // Get ALL marks across all terms and exams for these learners
-                        const { data: historyMarks, error: historyError } = await supabase
-                          .from('marks')
-                          .select(`
-                            learner_id,
-                            score,
-                            year,
-                            term,
-                            exam_type_id,
-                            exam_types(name)
-                          `)
-                          .in('learner_id', learnerIds)
-                        
-                        if (historyError) throw historyError
-                        
-                        
-                        if (!Array.isArray(historyMarks)) {
-                          throw new Error('historyMarks is not an array')
-                        }
-                        
+                        // Get ALL marks across all terms and exams for these learners.
+                        // Paged: a class passes 1000 marks within a few exams.
+                        const historyMarks = await fetchAllRows<any>((from, to) =>
+                          supabase
+                            .from('marks')
+                            .select('learner_id, score, year, term, exam_type_id, exam_types(name)')
+                            .in('learner_id', learnerIds)
+                            .order('id')
+                            .range(from, to)
+                        )
+
                         if (historyMarks.length > 0) {
                           // Build history for each learner
                           finalResults.forEach(result => {
