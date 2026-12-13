@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/select'
 import { FolderOpen, Upload, Trash2, FileText, Download } from 'lucide-react'
 import { verifySuperAdminPassword } from '@/app/actions/auth'
+import { openFileUrl } from '@/lib/open-file'
 
 const RESOURCE_TYPES = [
   { value: 'exam', label: 'Exams' },
@@ -141,10 +142,7 @@ export default function SuperAdminResourcesPage() {
       alert(`Failed to load file: ${file.error || 'not found'}`)
       return
     }
-    // Cross-origin URLs (Supabase Storage's public URL) ignore the anchor
-    // "download" attribute in most browsers - opening in a new tab works
-    // reliably for both that and legacy base64 data: URLs.
-    window.open(file.url, '_blank', 'noopener,noreferrer')
+    openFileUrl(file.url)
   }
 
   const handleDelete = async (id: string) => {

@@ -134,7 +134,7 @@ export async function verifyAdminPassword(password: string, schoolId?: string): 
   return { success: false, error: "Incorrect admin password" }
 }
 
-export async function verifyTeacherPassword(classId: string, password: string): Promise<{ success: boolean; error?: string; needsSetup?: boolean; teacher_id?: string; pinEnabled?: boolean }> {
+export async function verifyTeacherPassword(classId: string, password: string): Promise<{ success: boolean; error?: string; teacher_id?: string; pinEnabled?: boolean }> {
   if (!UUID_RE.test(classId)) return { success: false, error: "Class not found" }
   if (typeof password !== "string" || password.length === 0 || password.length > MAX_SECRET_LENGTH) {
     return { success: false, error: "Incorrect password" }
@@ -156,8 +156,9 @@ export async function verifyTeacherPassword(classId: string, password: string): 
   }
 
   if (!classData.password) {
-    // Password not set yet, needs setup
-    return { success: false, needsSetup: true }
+    // Only the school admin sets a class password. The first person to open
+    // the class used to be able to choose one, so anyone could claim it.
+    return { success: false, error: "This class has no password yet. Ask your school admin to set one under Access & Passwords in the Admin Portal." }
   }
 
   // Accepts bcrypt, the old reversible format, and plain text (admin-set
@@ -474,75 +475,6 @@ export async function setClassPassword(classId: string, newPassword: string): Pr
   return { success: true }
 }
 
-export async function setupTeacherPassword(classId: string, password: string, confirmPassword: string): Promise<{ success: boolean; error?: string; teacher_id?: string }> {
-  if (!UUID_RE.test(classId)) {
-    return { success: false, error: "Class not found" }
-  }
-  if (password !== confirmPassword) {
-    return { success: false, error: "Passwords do not match" }
-  }
-
-  if (password.length > MAX_SECRET_LENGTH) {
-    return { success: false, error: "Password is too long" }
-  }
-  if (password.length < 6) {
-    return { success: false, error: "Password must be at least 6 characters" }
-  }
-  
-  const supabase = await createClient()
-  
-  // Check if password already set and get class/school info
-  const { data: classData } = await supabase
-    .from("classes")
-    .select("password, teacher_name, school_id")
-    .eq("id", classId)
-    .single()
-
-  if (!classData) {
-    return { success: false, error: "Class not found" }
-  }
-
-  if (classData.password) {
-    return { success: false, error: "Password already set. Contact admin to reset." }
-  }
-  
-  // Set the password (bcrypt). The "password IS NULL" condition makes this
-  // first-time setup atomic: if two people race, only the first one wins.
-  const { data: updated, error } = await supabase
-    .from("classes")
-    .update({ password: await hashPassword(password) })
-    .eq("id", classId)
-    .is("password", null)
-    .select("id")
-
-  if (error) {
-    return { success: false, error: "Failed to set password" }
-  }
-  if (!updated || updated.length === 0) {
-    return { success: false, error: "Password already set. Contact admin to reset." }
-  }
-
-  // Get the actual teacher ID for this class
-  const firstName = (classData.teacher_name || '').split(' ')[0]
-  const { data: teacher } = firstName
-    ? await supabase
-        .from('teacher_accounts')
-        .select('id')
-        .ilike('first_name', firstName)
-        .eq('school_id', classData.school_id)
-        .single()
-    : { data: null }
-
-  const teacherId = teacher?.id || classId
-
-  // Set auth cookie
-  if (!(await setAuthCookie(CLASS_COOKIE, { role: "class", classId, schoolId: classData.school_id ?? null, teacherId: teacher?.id ?? null }))) {
-    return { success: false, error: LOGIN_NOT_CONFIGURED }
-  }
-
-  return { success: true, teacher_id: teacherId }
-}
-
 export async function checkTeacherAuth(classId: string): Promise<boolean> {
   const auth = await readAuthCookie(CLASS_COOKIE)
   return auth?.role === "class" && auth.classId === classId
@@ -771,10 +703,8 @@ export async function getPaymentHistory(schoolId: string): Promise<PaymentHistor
 export async function resetClassPassword(classId: string): Promise<{ success: boolean; error?: string }> {
   const supabase = await createClient()
 
-  // Previously unauthenticated: anyone could clear any class's password and
-  // then claim the class via setupTeacherPassword (which accepts a new
-  // password for any class that has none). Now only that school's admin, or
-  // a super admin, may reset it.
+  // Only that school's admin, or a super admin. The class cannot be opened
+  // with a password until the admin sets a new one (setClassPassword).
   const { data: cls } = await supabase.from("classes").select("school_id").eq("id", classId).single()
   if (!cls) return { success: false, error: "Class not found" }
   if (!(await checkAdminAuth(cls.school_id)) && !(await checkSuperAdminAuth())) {

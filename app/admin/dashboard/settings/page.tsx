@@ -264,7 +264,7 @@ export default function AdminSettingsPage() {
         </CardHeader>
         <CardContent>
           <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 text-sm text-blue-800 mb-4">
-            <strong>Note:</strong> When you reset a password, the teacher will need to set a new password on their next login.
+            <strong>Note:</strong> After a reset, the class cannot be opened with a password until you set a new one under Access & Passwords in the Admin Portal.
           </div>
           
           {lowerClassPasswords.length === 0 ? (

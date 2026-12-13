@@ -465,7 +465,7 @@ export default function AdminPage() {
                   <CardTitle className="text-red-600">Confirm Password Reset</CardTitle>
                   <CardDescription>
                     Are you sure you want to reset the password for <strong>{classToReset.name}</strong>?
-                    The teacher will need to set a new password on their next login.
+                    The class cannot be opened with a password until you set a new one under Access &amp; Passwords in the Admin Portal.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="flex gap-3 justify-end">

@@ -4,6 +4,8 @@ export const dynamic = 'force-dynamic'
 
 import { useEffect, useMemo, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { getResourceFile } from '@/app/actions/resources'
+import { openFileUrl } from '@/lib/open-file'
 import { useSchool } from '@/lib/school-context'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -59,17 +61,15 @@ export default function AdminPortalResourcesPage() {
 
   const handleDownload = async (resource: ResourceRow) => {
     setDownloadingId(resource.id)
-    const supabase = createClient()
-    const { data, error } = await supabase.from('resources').select('file_data_url').eq('id', resource.id).single()
-    setDownloadingId(null)
-    if (error || !data) {
-      alert(`Failed to load file: ${error?.message || 'not found'}`)
-      return
+    try {
+      const file = await getResourceFile(resource.id)
+      if (file.success && file.url) openFileUrl(file.url)
+      else alert(`Failed to load file: ${file.error || 'not found'}`)
+    } catch (err) {
+      console.error('[resources]', err)
+      alert('Failed to load file. Check your connection and try again.')
     }
-    // Cross-origin URLs (Supabase Storage's public URL) ignore the anchor
-    // "download" attribute in most browsers - opening in a new tab works
-    // reliably for both that and legacy base64 data: URLs.
-    window.open(data.file_data_url, '_blank', 'noopener,noreferrer')
+    setDownloadingId(null)
   }
 
   const toggleGroup = (key: string) => {

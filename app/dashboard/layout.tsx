@@ -34,7 +34,7 @@ export default function DashboardLayout({
   const [schoolLockCheck, setSchoolLockCheck] = useState<{ isLocked: boolean; name: string; logo_url: string | null; primary_color: string | null } | null>(null)
   const router = useRouter()
   const pathname = usePathname()
-  const { currentClass, currentSession, setCurrentClass, setCurrentSession, setIsAdminBypass } = useClass()
+  const { currentClass, currentSession, isLoading: isClassLoading, setCurrentClass, setCurrentSession, setIsAdminBypass } = useClass()
   const { currentSchool, setCurrentSchool } = useSchool()
 
   // A cached currentSchool can be stale (locked after it was last fetched), so
@@ -97,7 +97,9 @@ export default function DashboardLayout({
   }
 
   useEffect(() => {
-    if (isAuthenticated !== null) return
+    // After a refresh the saved class is still being read: wait for it
+    // instead of sending the teacher back to the login page.
+    if (isClassLoading || isAuthenticated !== null) return
 
     // SECURITY: who may open this class is decided on the server from the
     // signed login cookies. Browser flags (?adminBypass=true, the stored
@@ -138,7 +140,7 @@ export default function DashboardLayout({
       setIsAuthenticated(true)
     }
     checkAuth()
-  }, [currentClass, router])
+  }, [currentClass, isClassLoading, router])
 
   // Fetch upcoming deadlines for teachers
   useEffect(() => {
@@ -258,18 +260,13 @@ export default function DashboardLayout({
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-4">
               {/* School Logo */}
-              {currentSchool && (
+              {currentSchool?.logo_url && (
                 <img 
-                  src={currentSchool.logo_url || ''}
+                  src={currentSchool.logo_url}
                   alt={`${currentSchool.name} logo`}
                   className="w-12 h-12 object-contain"
                   onError={(e) => {
-                    const target = e.currentTarget as HTMLImageElement
-                    // If logo_url from Blob fails to load, hide it
-                    if (currentSchool.logo_url) {
-                      target.style.display = 'none'
-                    }
-                    // Don't try fallback paths - only use uploaded logo or hide
+                    e.currentTarget.style.display = 'none'
                   }}
                 />
               )}

@@ -2,7 +2,7 @@
 
 import { randomUUID } from 'crypto'
 import { createClient } from '@/lib/supabase/server'
-import { isSuperAdmin, isUuid } from '@/lib/server/access'
+import { getIdentity, isSuperAdmin, isUuid } from '@/lib/server/access'
 
 // Resource Centre uploads (super admin). SECURITY: the browser used to
 // upload to, and delete from, the public "resources" storage bucket with the
@@ -39,13 +39,34 @@ export async function listResources(): Promise<{ success: boolean; error?: strin
   return { success: true, resources: data || [] }
 }
 
-/** Super admin: the address of one file. */
+/** The super admin, or the admin of an active school that has the Resource Centre. */
+async function canOpenResources(): Promise<boolean> {
+  const id = await getIdentity()
+  if (id.superAdmin) return true
+  if (!id.adminSchoolId) return false
+  const supabase = await createClient()
+  const { data } = await supabase.from('schools').select('feature_exam_hub, is_active').eq('id', id.adminSchoolId).maybeSingle()
+  return data?.feature_exam_hub === true && data.is_active !== false
+}
+
+/**
+ * The address of one file. The bucket is private (migration 034), so this is
+ * a link that works for five minutes. Files from before the bucket existed
+ * are stored in the row itself as a data: URL.
+ */
 export async function getResourceFile(id: string): Promise<{ success: boolean; error?: string; url?: string }> {
-  if (!(await isSuperAdmin())) return { success: false, error: 'Please log in as the super admin again.' }
+  if (!(await canOpenResources())) return { success: false, error: 'Please log in again as the admin.' }
   if (!isUuid(id)) return { success: false, error: 'Resource not found' }
   const supabase = await createClient()
-  const { data } = await supabase.from('resources').select('file_data_url').eq('id', id).maybeSingle()
-  return data?.file_data_url ? { success: true, url: data.file_data_url } : { success: false, error: 'Resource not found' }
+  const { data } = await supabase.from('resources').select('file_data_url, storage_path').eq('id', id).maybeSingle()
+  if (!data) return { success: false, error: 'Resource not found' }
+  if (!data.storage_path) return { success: true, url: data.file_data_url }
+  const { data: signed, error } = await supabase.storage.from(BUCKET).createSignedUrl(data.storage_path, 300)
+  if (error || !signed) {
+    console.error('[getResourceFile]', error?.message)
+    return { success: false, error: 'Could not open the file. Please try again.' }
+  }
+  return { success: true, url: signed.signedUrl }
 }
 
 /** Step 1: get a signed URL to upload one file into the resources bucket. */
