@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
 import bcrypt from 'bcryptjs'
 import { createClient } from '@/lib/supabase/server'
-import { createSignedValue, COOKIE_OPTIONS } from '@/lib/auth-cookies'
+import { createSignedValue, stampLoginChange, COOKIE_OPTIONS } from '@/lib/auth-cookies'
 import { isUuid } from '@/lib/server/access'
 import { clientIp, isLockedOut, recordFailure, clearFailures, LIMITS, LOCKED_OUT_MESSAGE } from '@/lib/server/rate-limit'
 
@@ -61,6 +61,7 @@ export async function POST(req: Request) {
   if (!signed) return NextResponse.json({ error: 'Login is not configured on the server. Contact support.' }, { status: 500 })
   const store = await cookies()
   store.set('teacher_pin_auth', signed, COOKIE_OPTIONS)
+  stampLoginChange(store)
 
   // Same response shape as before (app/teacher-login/page.tsx reads it).
   return NextResponse.json({

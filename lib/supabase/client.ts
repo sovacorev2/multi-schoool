@@ -1,4 +1,5 @@
 import { createBrowserClient } from '@supabase/ssr'
+import { createReadPassFetch } from './read-pass-fetch'
 
 // Get values from environment variables
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || ''
@@ -21,6 +22,9 @@ export function createClient() {
     return cachedClient
   }
 
-  cachedClient = createBrowserClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+  cachedClient = createBrowserClient(SUPABASE_URL, SUPABASE_ANON_KEY,
+    // On the server (page prerendering) there is no login to attach.
+    typeof window === 'undefined' ? undefined : { global: { fetch: createReadPassFetch({ supabaseUrl: SUPABASE_URL }) } },
+  )
   return cachedClient
 }

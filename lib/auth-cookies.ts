@@ -11,7 +11,7 @@
 // Old unsigned cookies simply fail verification, so after this ships every
 // admin/teacher logs in once more. Nothing else changes for them.
 
-import { createHmac, timingSafeEqual } from 'crypto'
+import { createHmac, randomUUID, timingSafeEqual } from 'crypto'
 
 export const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 8 // 8 hours, same as before
 
@@ -78,4 +78,11 @@ export const COOKIE_OPTIONS = {
   sameSite: 'lax' as const,
   maxAge: COOKIE_MAX_AGE_SECONDS,
   path: '/',
+}
+
+/** Marks a login or logout in a cookie the page can read (it holds a random
+ * value, nothing secret), so an open page stops using the previous login's
+ * school pass. See lib/supabase/read-pass-fetch.ts. */
+export function stampLoginChange(store: { set: (name: string, value: string, options: object) => unknown }): void {
+  store.set('login_rev', randomUUID(), { ...COOKIE_OPTIONS, httpOnly: false })
 }

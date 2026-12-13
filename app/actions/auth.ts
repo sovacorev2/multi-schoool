@@ -3,7 +3,7 @@
 import { createClient } from "@/lib/supabase/server"
 import { cookies } from "next/headers"
 import { randomInt } from "crypto"
-import { createSignedValue, readSignedValue, COOKIE_OPTIONS, type AuthPayload } from "@/lib/auth-cookies"
+import { createSignedValue, readSignedValue, stampLoginChange, COOKIE_OPTIONS, type AuthPayload } from "@/lib/auth-cookies"
 import { hashPassword, verifyStoredPassword } from "@/lib/server/passwords"
 import { clientIp, isLockedOut, recordFailure, clearFailures, LIMITS, LOCKED_OUT_MESSAGE } from "@/lib/server/rate-limit"
 import { logActivity } from "@/lib/server/access"
@@ -29,6 +29,7 @@ async function setAuthCookie(name: string, payload: AuthPayload): Promise<boolea
     cookieStore.delete(PIN_TEACHER_COOKIE)
   }
   cookieStore.set(name, value, COOKIE_OPTIONS)
+  stampLoginChange(cookieStore)
   return true
 }
 
@@ -586,11 +587,13 @@ export async function logoutTeacher(): Promise<void> {
   // Logging out of a class page logs this browser out completely, so a
   // shared staffroom computer never keeps an admin login behind.
   cookieStore.delete(ADMIN_COOKIE)
+  stampLoginChange(cookieStore)
 }
 
 export async function logoutAdmin(): Promise<void> {
   const cookieStore = await cookies()
   cookieStore.delete(ADMIN_COOKIE)
+  stampLoginChange(cookieStore)
 }
 
 const MIN_ADMIN_PASSWORD = 6

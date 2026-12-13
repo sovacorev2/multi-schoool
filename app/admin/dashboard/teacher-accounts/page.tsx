@@ -109,8 +109,8 @@ export default function TeacherAccountsPage() {
       // Fetch teacher assignments to map teachers to classes
       const { data: assignmentsData, error: assignmentsError } = await supabase
         .from('teacher_assignments')
-        .select('teacher_id, class_id')
-        .in('teacher_id', (teachersData || []).map((t: any) => t.id))
+        .select('user_id, class_id')
+        .in('user_id', (teachersData || []).map((t: any) => t.id))
 
       if (assignmentsError) throw assignmentsError
       
@@ -118,11 +118,11 @@ export default function TeacherAccountsPage() {
       const mapping: Record<string, string[]> = {}
       if (assignmentsData) {
         for (const assignment of assignmentsData) {
-          if (!mapping[assignment.teacher_id]) {
-            mapping[assignment.teacher_id] = []
+          if (!mapping[assignment.user_id]) {
+            mapping[assignment.user_id] = []
           }
-          if (!mapping[assignment.teacher_id].includes(assignment.class_id)) {
-            mapping[assignment.teacher_id].push(assignment.class_id)
+          if (!mapping[assignment.user_id].includes(assignment.class_id)) {
+            mapping[assignment.user_id].push(assignment.class_id)
           }
         }
       }
@@ -414,12 +414,12 @@ export default function TeacherAccountsPage() {
             {/* Class Filter */}
             <div className="flex-1">
               <Label htmlFor="class-filter" className="mb-2 block">Filter by Class</Label>
-              <Select value={selectedClass || ''} onValueChange={(value) => setSelectedClass(value || null)}>
+              <Select value={selectedClass || 'all'} onValueChange={(value) => setSelectedClass(value === 'all' ? null : value)}>
                 <SelectTrigger id="class-filter">
                   <SelectValue placeholder="All Classes" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="">All Classes</SelectItem>
+                  <SelectItem value="all">All Classes</SelectItem>
                   {classes.map((cls) => (
                     <SelectItem key={cls.id} value={cls.id}>
                       {cls.name}
