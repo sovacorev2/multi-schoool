@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { APP_ICONS } from '@/lib/app-icons'
 
 export async function GET(request: Request) {
   try {
@@ -42,21 +43,7 @@ export async function GET(request: Request) {
       orientation: 'portrait-primary',
       theme_color: primaryColor,
       background_color: '#ffffff',
-      // Use main app icons (already exist in public/icon-*.png)
-      icons: [
-        {
-          src: '/icon-192.png',
-          sizes: '192x192',
-          type: 'image/png',
-          purpose: 'any maskable',
-        },
-        {
-          src: '/icon-512.png',
-          sizes: '512x512',
-          type: 'image/png',
-          purpose: 'any maskable',
-        },
-      ],
+      icons: APP_ICONS,
       categories: ['education', 'productivity'],
       shortcuts: schoolCode ? [
         {

@@ -37,6 +37,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { ClipboardList, Plus, Save, AlertCircle, Lock, Unlock, Clock, Check, Loader2 } from "lucide-react";
 import type { ExamType, Subject, Learner, Mark } from "@/lib/types";
 import { parseMarkInput } from "@/lib/marks-entry";
+import { MAX_PAPER_TOTAL, parsePaperTotal, parseRawMark } from "@/lib/raw-marks";
 import { getStoredTeacherId } from "@/lib/teacher-permissions";
 import { saveMarks, logMarksSubmitted, createExamSession, lockExpiredSessions } from "@/app/actions/marks";
 import { getExamYears } from "@/app/actions/school-year";
@@ -148,6 +149,12 @@ export default function MarksPage() {
   const savedMarksRef = useRef<Record<string, Record<string, number | null>>>({});
   // Out-of-range text still in a box, by "learnerId__subjectId". Never saved.
   const [invalidInputs, setInvalidInputs] = useState<Record<string, string>>({});
+  // What each subject's paper is out of, when it is not 100. Marks typed under
+  // it are turned into percentages at once; only the percentage is saved.
+  const [paperTotals, setPaperTotals] = useState<Record<string, number>>({});
+  // The marks typed in this visit, as typed, so they stay on screen and can be
+  // worked out again if the total is corrected.
+  const [rawInputs, setRawInputs] = useState<Record<string, string>>({});
   const pendingMarksRef = useRef<Map<string, { learnerId: string; subjectId: string }>>(new Map());
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -324,6 +331,8 @@ export default function MarksPage() {
   useEffect(() => {
     async function fetchMarks() {
       setInvalidInputs({});
+      setRawInputs({});
+      setPaperTotals({});
       if (!selectedSessionId || !currentClass) {
         savedMarksRef.current = {};
         setMarks({});
@@ -409,9 +418,10 @@ export default function MarksPage() {
   const markMax = isLowerGradePointsEntry ? 4 : 100;
   const invalidCount = Object.keys(invalidInputs).length;
 
-  const handleMarkChange = (learnerId: string, subjectId: string, value: string) => {
+  const handleMarkChange = (learnerId: string, subjectId: string, value: string, total = paperTotals[subjectId] ?? 100) => {
     const key = `${learnerId}__${subjectId}`;
-    const parsed = parseMarkInput(value, markMin, markMax);
+    const parsed = total === 100 ? parseMarkInput(value, markMin, markMax) : parseRawMark(value, total);
+    setRawInputs((prev) => ({ ...prev, [key]: value }));
 
     if (parsed.kind === "invalid") {
       // Show what was typed in red and keep the saved mark. This also drops a
@@ -452,6 +462,25 @@ export default function MarksPage() {
     autosaveTimerRef.current = setTimeout(() => {
       autoSaveMarks();
     }, 1500);
+  };
+
+  // The teacher says what a subject's paper is out of.
+  const changePaperTotal = (subjectId: string, total: number) => {
+    const before = paperTotals[subjectId] ?? 100;
+    if (total === before) return;
+    const typed = Object.entries(rawInputs).filter(([key, value]) => key.endsWith(`__${subjectId}`) && value.trim() !== "");
+    const name = subjects.find((s) => s.id === subjectId)?.name;
+    const convert = typed.length > 0 && confirm(
+      `You have already typed ${typed.length === 1 ? "1 mark" : `${typed.length} marks`} for ${name}, out of ${before}.\n\nOK: they are really out of ${total}, work them out again.\nCancel: leave them as they are. The new total is for the marks you type next.`
+    );
+    setPaperTotals((prev) => ({ ...prev, [subjectId]: total }));
+    if (convert) {
+      for (const [key, value] of typed) handleMarkChange(key.split("__")[0], subjectId, value, total);
+    } else {
+      // They are finished: show them as the percentages they were saved as.
+      setRawInputs((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => !key.endsWith(`__${subjectId}`))));
+      setInvalidInputs((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => !key.endsWith(`__${subjectId}`))));
+    }
   };
 
   // Upsert ONLY the supplied changed cells (keeps Supabase Disk I/O low)
@@ -597,6 +626,14 @@ export default function MarksPage() {
   // override that had been granted - the extension appeared to do nothing.
   const hasActiveOverride = Object.values(subjectDeadlineOverrides).some((d) => new Date(d) >= new Date());
   const anyEditable = editStatus.editable || hasActiveOverride;
+
+  // A per-subject deadline override (set by the admin for this one teacher)
+  // takes precedence over the class's own deadline and any lock.
+  const canEditSubject = (subjectId: string) => {
+    const override = subjectDeadlineOverrides[subjectId];
+    const open = override ? new Date(override) >= new Date() : editStatus.editable;
+    return open && (!pinManagementEnabled || isClassTeacher || assignedSubjectIds.has(subjectId));
+  };
 
   // Get session status badge
   const getSessionStatus = (session: SessionWithExamType) => {
@@ -874,6 +911,14 @@ export default function MarksPage() {
                             title={!isAssigned && pinManagementEnabled ? 'Not assigned to you' : ''}
                           >
                             {subject.name}
+                            {!isLowerGradePointsEntry && (
+                              <PaperTotalInput
+                                subject={subject.name}
+                                total={paperTotals[subject.id] ?? 100}
+                                disabled={!canEditSubject(subject.id)}
+                                onChange={(total) => changePaperTotal(subject.id, total)}
+                              />
+                            )}
                           </TableHead>
                         ) : null;
                       })}
@@ -914,35 +959,41 @@ export default function MarksPage() {
                             // one teacher) takes precedence over the class's own deadline
                             // AND over any lock on the session - see anyEditable above.
                             const overrideDeadline = subjectDeadlineOverrides[subject.id];
-                            const subjectEditable = overrideDeadline
-                              ? new Date(overrideDeadline) >= new Date()
-                              : editStatus.editable;
+                            const canEdit = canEditSubject(subject.id);
 
-                            let canEdit = !subjectEditable;
+                            if (pinManagementEnabled) showCell = isClassTeacher || isAssigned;
 
-                            if (pinManagementEnabled) {
-                              showCell = isClassTeacher || isAssigned;
-                              canEdit = !subjectEditable || (!isClassTeacher && !isAssigned);
-                            }
+                            const cellKey = `${learner.id}__${subject.id}`;
+                            const invalid = invalidInputs[cellKey] !== undefined;
+                            const total = paperTotals[subject.id] ?? 100;
+                            const saved = learnerMarks[subject.id] ?? null;
+                            // Out of another total, the box holds the raw mark and the
+                            // percentage goes under it.
+                            const shown = invalidInputs[cellKey] ?? (total === 100 ? saved : rawInputs[cellKey]) ?? "";
 
                             return showCell ? (
                               <TableCell key={subject.id} className="p-1 opacity-100">
                                 <Input
                                   type="number"
                                   min={markMin}
-                                  max={markMax}
-                                  className={`w-full text-center h-9 ${invalidInputs[`${learner.id}__${subject.id}`] !== undefined ? "border-red-500 text-red-600 ring-1 ring-red-500" : ""}`}
-                                  aria-invalid={invalidInputs[`${learner.id}__${subject.id}`] !== undefined}
-                                  value={invalidInputs[`${learner.id}__${subject.id}`] ?? learnerMarks[subject.id] ?? ""}
+                                  max={total === 100 ? markMax : total}
+                                  step={total === 100 ? undefined : "any"}
+                                  aria-label={`${learner.name}, ${subject.name}${total === 100 ? "" : `, out of ${total}`}`}
+                                  className={`w-full text-center h-9 ${invalid ? "border-red-500 text-red-600 ring-1 ring-red-500" : ""}`}
+                                  aria-invalid={invalid}
+                                  value={shown}
                                   onChange={(e) => {
                                     // Half-typed text such as "8e" reads as empty; it must not clear a mark
                                     if (e.target.validity.badInput) return;
                                     handleMarkChange(learner.id, subject.id, e.target.value);
                                   }}
                                   placeholder={isLowerGradePointsEntry ? "1-4" : "-"}
-                                  disabled={canEdit}
+                                  disabled={!canEdit}
                                   title={!isAssigned && pinManagementEnabled ? 'Not assigned to you' : overrideDeadline ? `Your deadline for this subject: ${new Date(overrideDeadline).toLocaleString()}` : editStatus.editable ? 'Exam closed - cannot edit' : isLowerGradePointsEntry ? 'Enter performance points (1-4)' : ''}
                                 />
+                                {total !== 100 && (
+                                  <p className="mt-0.5 text-center text-xs text-muted-foreground">{saved === null ? "-" : `${saved}%`}</p>
+                                )}
                               </TableCell>
                             ) : null;
                           })}
@@ -968,7 +1019,7 @@ export default function MarksPage() {
           <AlertCircle className="h-4 w-4" />
           <AlertTitle>{invalidCount === 1 ? "1 mark was not saved" : `${invalidCount} marks were not saved`}</AlertTitle>
           <AlertDescription>
-            Marks must be from {markMin} to {markMax}. Correct the boxes shown in red.
+            Marks must be from {markMin} to {Object.values(paperTotals).some((t) => t !== 100) ? "the total the paper is out of" : markMax}. Correct the boxes shown in red.
           </AlertDescription>
         </Alert>
       )}
@@ -1163,4 +1214,34 @@ function AutosaveStatus({ status, error }: { status: "idle" | "saving" | "saved"
       )}
     </div>
   )
+}
+
+/** "Out of" box under a subject name. Takes effect on leaving the box, so a
+ * half-typed total (the 5 in "50") is never used. */
+function PaperTotalInput({ subject, total, disabled, onChange }: { subject: string; total: number; disabled: boolean; onChange: (total: number) => void }) {
+  const [text, setText] = useState(String(total));
+  useEffect(() => setText(String(total)), [total]);
+  const finish = () => {
+    const next = parsePaperTotal(text);
+    if (next === null) setText(String(total));
+    else onChange(next);
+  };
+  return (
+    <label className="mt-1 flex items-center justify-center gap-1 pb-1 text-xs font-normal text-muted-foreground">
+      Out of
+      <input
+        type="number"
+        inputMode="numeric"
+        min={1}
+        max={MAX_PAPER_TOTAL}
+        value={text}
+        disabled={disabled}
+        aria-label={`${subject} paper is out of`}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={finish}
+        onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+        className={`h-7 w-14 rounded border bg-background text-center text-sm ${total === 100 ? "border-border" : "border-primary font-semibold text-primary"}`}
+      />
+    </label>
+  );
 }

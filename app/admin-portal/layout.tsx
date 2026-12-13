@@ -17,7 +17,7 @@ import {
   ArrowUpCircle, CalendarCheck, Menu,
 } from 'lucide-react'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet'
-import { AdminPWARegistration } from '@/components/admin-pwa-registration'
+import { InstallAppButton } from '@/components/install-app'
 import { SchoolLockedScreen } from '@/components/school-locked-screen'
 import { AdminSchoolProvider, useAdminSchool } from './_shared/AdminSchoolContext'
 import type { School } from './_shared/types'
@@ -411,6 +411,9 @@ function AdminPortalShell({ children }: { children: React.ReactNode }) {
               )
             })}
           </nav>
+          <div className="border-t p-2">
+            <InstallAppButton className="w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-100" />
+          </div>
           {/* On phones the header buttons live here */}
           <div className="md:hidden border-t p-2 space-y-1">
             <button
@@ -467,8 +470,6 @@ function AdminPortalShell({ children }: { children: React.ReactNode }) {
 
       <main className="max-w-7xl mx-auto p-3 md:p-6">
         {children}
-
-        <AdminPWARegistration schoolId={school?.id} schoolName={school?.name} />
       </main>
     </div>
   )

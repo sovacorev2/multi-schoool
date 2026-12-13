@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Users, Save } from 'lucide-react'
 import type { Class } from '@/lib/types'
+import { SchoolLinkCard } from '@/components/school-link-card'
 import { TeachersUnified } from '@/components/teachers-unified'
 import { useAdminSchool } from '../_shared/AdminSchoolContext'
 import { sortClasses } from '../_shared/utils'
@@ -118,8 +119,11 @@ export default function TeachersPage() {
         </CardContent>
       </Card>
 
+      {school && <SchoolLinkCard school={school} />}
+
       {school?.feature_pin_management && (
         <TeachersUnified
+          schoolCode={school.code}
           schoolId={currentSchool?.id || ''}
           schoolName={currentSchool?.name || ''}
           whatsappEnabled={currentSchool?.feature_whatsapp_reports === true}

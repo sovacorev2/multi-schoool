@@ -8,6 +8,7 @@ import { updateTeacherAccount, deleteTeacherAccount } from '@/app/actions/admin-
 import { sendTeacherWelcomeEmail } from '@/lib/email-service'
 import { sortClassesByLevel } from '@/lib/class-sort-utils'
 import { isShuleTechSchool } from '@/lib/shuletech-features'
+import { schoolLoginPath, whatsappLink } from '@/lib/school-link'
 import type { Subject } from '@/lib/types'
 
 interface Teacher {
@@ -38,10 +39,11 @@ interface Assignment {
 interface TeachersUnifiedProps {
   schoolId: string
   schoolName: string
+  schoolCode: string
   whatsappEnabled?: boolean
 }
 
-export function TeachersUnified({ schoolId, schoolName, whatsappEnabled = false }: TeachersUnifiedProps) {
+export function TeachersUnified({ schoolId, schoolName, schoolCode, whatsappEnabled = false }: TeachersUnifiedProps) {
   const [teachers, setTeachers] = useState<Teacher[]>([])
   const [assignments, setAssignments] = useState<Assignment[]>([])
   const [classes, setClasses] = useState<any[]>([])
@@ -347,6 +349,21 @@ export function TeachersUnified({ schoolId, schoolName, whatsappEnabled = false 
     }
   }
 
+  // This panel is only shown for schools that use PINs.
+  const loginLink = () => `${window.location.origin}${schoolLoginPath({ code: schoolCode, feature_pin_management: true })}`
+  const wrongNumber = (t: Teacher) => `${t.phone_number} is not a Kenyan mobile number. Correct it under Edit Details.`
+
+  /** For a teacher with a new phone, or who lost the app. Leaves the PIN out. */
+  const sendLoginLink = (teacher: Teacher) => {
+    const url = whatsappLink(teacher.phone_number, `Hello ${teacher.first_name},\n\nOpen this link to log in to ${schoolName}:\n${loginLink()}\n\nUse the PIN you already have. If you forgot it, ask your school admin.\n\nTo keep it on your phone, tap "Install app" on that page.`)
+    if (!url) {
+      setMessage({ type: 'error', text: teacher.phone_number ? wrongNumber(teacher) : `${teacher.first_name} has no phone number. Add one under Edit Details, or copy the login link above.` })
+      return
+    }
+    window.open(url, '_blank')
+    setMessage({ type: 'success', text: `WhatsApp opened for ${teacher.first_name}. Press send there.` })
+  }
+
   // Send WhatsApp to teacher (if enabled for school)
   const notifyTeacherWhatsApp = async (teacher: Teacher) => {
     // Check if WhatsApp is enabled for this school
@@ -387,15 +404,14 @@ export function TeachersUnified({ schoolId, schoolName, whatsappEnabled = false 
         .map(a => `• ${a.className} - ${a.subjectName}`)
         .join('\n')
 
-      const message = `Hello ${teacher.first_name},\n\nYou have been assigned to the following classes at ${schoolName}:\n\n${assignmentsList}\n\nYour PIN: ${teacher.pin}\n\nPlease log in to the system to manage your subjects and marks.`
+      const message = `Hello ${teacher.first_name},\n\nYou have been assigned to the following classes at ${schoolName}:\n\n${assignmentsList}\n\nYour PIN: ${teacher.pin}\n\nLog in here: ${loginLink()}`
 
-      // Encode message for WhatsApp
-      const encodedMessage = encodeURIComponent(message)
-      const phoneNumber = teacher.phone_number.replace(/\D/g, '') // Remove non-digits
-
-      // Open WhatsApp Web or WhatsApp app
-      const whatsappUrl = `https://wa.me/${phoneNumber}?text=${encodedMessage}`
-      window.open(whatsappUrl, '_blank')
+      const url = whatsappLink(teacher.phone_number, message)
+      if (!url) {
+        setMessage({ type: 'error', text: wrongNumber(teacher) })
+        return
+      }
+      window.open(url, '_blank')
 
       setMessage({ type: 'success', text: `WhatsApp message opened for ${teacher.first_name}. Please send the message.` })
     } catch (err: any) {
@@ -670,6 +686,13 @@ export function TeachersUnified({ schoolId, schoolName, whatsappEnabled = false 
                         </button>
                       )}
                       <button
+                        onClick={() => sendLoginLink(teacher)}
+                        className="col-span-2 bg-white text-teal-700 border border-teal-600 px-3 py-2 rounded-lg text-sm font-semibold hover:bg-teal-50 transition-colors"
+                        title="Sends the login link on WhatsApp, without the PIN"
+                      >
+                        Send login link
+                      </button>
+                      <button
                         onClick={() => {
                           setEditingTeacher(teacher)
                           setEditFormData({
@@ -837,7 +860,7 @@ export function TeachersUnified({ schoolId, schoolName, whatsappEnabled = false 
                   className="w-full border border-gray-300 rounded px-3 py-2"
                   placeholder="e.g., +254123456789"
                 />
-                <p className="text-xs text-gray-500 mt-1">Include country code (e.g., +254 for Kenya)</p>
+                <p className="text-xs text-gray-500 mt-1">A Kenyan mobile number, such as 0712345678</p>
               </div>
             </div>
 

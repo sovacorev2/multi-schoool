@@ -1,4 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
+import { APP_ICONS } from '@/lib/app-icons'
+import { schoolLoginPath } from '@/lib/school-link'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function GET(request: NextRequest) {
@@ -21,31 +23,18 @@ export async function GET(request: NextRequest) {
         orientation: 'any',
         scope: '/',
         prefer_related_applications: false,
-        icons: [
-          {
-            src: '/icon-192.png',
-            sizes: '192x192',
-            type: 'image/png',
-            purpose: 'any maskable',
-          },
-          {
-            src: '/icon-512.png',
-            sizes: '512x512',
-            type: 'image/png',
-            purpose: 'any maskable',
-          },
-        ],
+        icons: APP_ICONS,
         categories: ['education', 'productivity'],
       })
     }
 
     // Fetch school details from Supabase if schoolId provided
-    let school = null
+    let school: { name: string; code?: string; primary_color: string | null; feature_pin_management?: boolean | null } | null = null
     if (schoolId) {
       const supabase = await createClient()
       const { data } = await supabase
         .from('schools')
-        .select('name, primary_color, logo_url')
+        .select('name, code, primary_color, feature_pin_management')
         .eq('id', schoolId)
         .single()
 
@@ -57,34 +46,23 @@ export async function GET(request: NextRequest) {
 
     const appName = school?.name || 'Shuletech'
     const themeColor = school?.primary_color || '#0D9488'
-    const startUrl = schoolId ? `/teacher-login?school=${schoolId}` : `/select-school`
+    const startUrl = school?.code ? schoolLoginPath(school) : '/select-school'
 
     return NextResponse.json({
       name: `${appName} - Exam System`,
       short_name: appName.substring(0, 12),
       description: `${appName} exam marks management system`,
       start_url: startUrl,
-      id: startUrl,
+      // Unchanged from before, so phones that already have the app update it
+      // instead of treating this as a second app.
+      id: schoolId ? `/teacher-login?school=${schoolId}` : '/select-school',
       display: 'standalone',
       background_color: '#ffffff',
       theme_color: themeColor,
       orientation: 'any',
       scope: '/',
       prefer_related_applications: false,
-      icons: [
-        {
-          src: '/icon-192.png',
-          sizes: '192x192',
-          type: 'image/png',
-          purpose: 'any maskable',
-        },
-        {
-          src: '/icon-512.png',
-          sizes: '512x512',
-          type: 'image/png',
-          purpose: 'any maskable',
-        },
-      ],
+      icons: APP_ICONS,
       categories: ['education', 'productivity'],
     })
   } catch (error) {

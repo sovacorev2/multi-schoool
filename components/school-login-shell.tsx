@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from 'react'
 import { BookOpen } from 'lucide-react'
+import { InstallAppButton } from '@/components/install-app'
 
 export interface LoginSchool {
   name: string
@@ -53,6 +54,9 @@ export function SchoolLoginShell({ school, subtitle = 'Exam Marks Entry System',
           <p className="mt-1 text-lg text-slate-600">{subtitle}</p>
         </header>
         <div className="mt-6">{children}</div>
+        <div className="mt-6 flex justify-center">
+          <InstallAppButton className="flex items-center gap-2 rounded-xl border border-[#0b63ce]/40 bg-white px-5 py-2.5 text-sm font-semibold text-[#0b63ce] hover:bg-sky-50" />
+        </div>
         <p className="mt-8 flex items-center justify-center gap-3 text-center text-sm italic text-slate-600">
           <span className="h-px w-8 bg-slate-300" aria-hidden="true" />
           {school.tagline?.trim() || 'Together for a brighter future'}

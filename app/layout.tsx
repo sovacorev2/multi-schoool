@@ -1,9 +1,10 @@
-import React from "react"
+import React, { Suspense } from "react"
 import type { Metadata, Viewport } from 'next'
 import { Inter } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
 import { Providers } from './providers'
-import { PWARegistration } from '@/components/pwa-registration'
+import { InstallApp } from '@/components/install-app'
+import { CATCH_INSTALL_PROMPT } from '@/lib/install-prompt'
 import './globals.css'
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
@@ -39,6 +40,7 @@ export default function RootLayout({
   return (
     <html lang="en" className="bg-background light">
       <head>
+        <script dangerouslySetInnerHTML={{ __html: CATCH_INSTALL_PROMPT }} />
         <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
         <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png" />
         <link rel="apple-touch-icon" sizes="192x192" href="/icon-192.png" />
@@ -50,8 +52,10 @@ export default function RootLayout({
       <body className={`${inter.variable} font-sans antialiased bg-background text-foreground`}>
         <Providers>
           {children}
+          <Suspense fallback={null}>
+            <InstallApp />
+          </Suspense>
         </Providers>
-        <PWARegistration />
         <Analytics />
       </body>
     </html>
