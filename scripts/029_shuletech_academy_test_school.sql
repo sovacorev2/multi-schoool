@@ -118,6 +118,7 @@ BEGIN
 
   -- ---------- Teachers ----------
   -- 1 to 13: class teacher of one class each. 14 to 16: subject teachers only.
+  -- PINs are unique across ALL schools, so PINs already in use are skipped.
   INSERT INTO teacher_accounts (school_id, email, first_name, last_name, is_active, pin)
   SELECT v_school, 'test.teacher' || t.n || '@example.com', t.first_name, t.last_name, true, p.pin
   FROM (VALUES
@@ -129,6 +130,7 @@ BEGIN
   JOIN (
     SELECT lpad(x::text, 4, '0') AS pin, row_number() OVER (ORDER BY gen_random_uuid()) AS n
     FROM generate_series(1000, 9999) x
+    WHERE NOT EXISTS (SELECT 1 FROM teacher_accounts x2 WHERE x2.pin = lpad(x::text, 4, '0'))
   ) p ON p.n = t.n;
 
   INSERT INTO teacher_assignments (school_id, user_id, class_id, subject_id, is_active)
