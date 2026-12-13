@@ -629,6 +629,8 @@ export default function MarklistPage() {
       setSchoolPerformance(categoryResults)
     } catch (err) {
       console.error('School performance error:', err)
+      setSchoolPerformance([])
+      alert('Error loading the school performance. Please try again.')
     } finally {
       setIsLoadingSchool(false)
     }

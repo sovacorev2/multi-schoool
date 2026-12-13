@@ -62,6 +62,7 @@ export function MarksEntryTracker({ schoolId, deadlines }: { schoolId: string; d
   const [selectedKey, setSelectedKey] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [rows, setRows] = useState<ClassRow[] | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
 
   const filteredSessionOptions = useMemo(() => {
@@ -70,6 +71,17 @@ export function MarksEntryTracker({ schoolId, deadlines }: { schoolId: string; d
   }, [sessionOptions, selectedTerm])
 
   const load = async (key: string) => {
+    setLoadFailed(false)
+    try {
+      await loadRows(key)
+    } catch {
+      setRows(null)
+      setLoadFailed(true)
+      setIsLoading(false)
+    }
+  }
+
+  const loadRows = async (key: string) => {
     setSelectedKey(key)
     const [term, yearStr, examType] = key.split('|')
     const year = Number(yearStr)
@@ -198,6 +210,7 @@ export function MarksEntryTracker({ schoolId, deadlines }: { schoolId: string; d
               // clear any previous selection that no longer fits the new filter.
               setSelectedKey('')
               setRows(null)
+              setLoadFailed(false)
             }}
             className="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
@@ -225,6 +238,13 @@ export function MarksEntryTracker({ schoolId, deadlines }: { schoolId: string; d
         {isLoading && (
           <div className="flex items-center justify-center py-16">
             <div className="animate-spin w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full"></div>
+          </div>
+        )}
+
+        {!isLoading && loadFailed && (
+          <div className="text-center py-8 space-y-3">
+            <p className="text-sm text-red-600">The marks could not be loaded.</p>
+            <Button variant="outline" size="sm" onClick={() => load(selectedKey)}>Try again</Button>
           </div>
         )}
 

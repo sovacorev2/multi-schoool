@@ -871,17 +871,23 @@ export default function TimetablePage() {
   const loadAllTermEntries = useCallback(async () => {
     if (!currentSchool) return
     const supabase = createClient()
-    const rows = await fetchAllRows<EntryRow>((from, to) =>
-      supabase
-        .from('timetable_entries')
-        .select('*')
-        .eq('school_id', currentSchool.id)
-        .eq('term', viewTerm)
-        .eq('year', Number(viewYear))
-        .order('id')
-        .range(from, to)
-    )
-    setAllTermEntries(rows)
+    try {
+      const rows = await fetchAllRows<EntryRow>((from, to) =>
+        supabase
+          .from('timetable_entries')
+          .select('*')
+          .eq('school_id', currentSchool.id)
+          .eq('term', viewTerm)
+          .eq('year', Number(viewYear))
+          .order('id')
+          .range(from, to)
+      )
+      setAllTermEntries(rows)
+    } catch {
+      // Clash checks and printing need every entry, so say it is not complete.
+      setAllTermEntries([])
+      alert('The full timetable could not be loaded. Please reload the page before making changes.')
+    }
   }, [currentSchool?.id, viewTerm, viewYear])
 
   useEffect(() => {

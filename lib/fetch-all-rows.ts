@@ -14,16 +14,30 @@
 // their total past the mathematically possible maximum. Verified directly
 // against production data before this fix (7,672-row query, 1,507 duplicate
 // rows, one specific learner's 9 marks became 12 in the fetched array).
+//
+// A page that fails is tried again. If it still fails this THROWS: returning
+// the pages read so far would show wrong totals and positions with no warning.
+
+const RETRY_DELAYS_MS = [300, 1000]
 
 export async function fetchAllRows<T>(
   buildQuery: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
-  pageSize = 1000
+  pageSize = 1000,
+  retryDelaysMs: readonly number[] = RETRY_DELAYS_MS
 ): Promise<T[]> {
   let all: T[] = []
   let from = 0
   while (true) {
-    const { data, error } = await buildQuery(from, from + pageSize - 1)
-    if (error || !data) break
+    let { data, error } = await buildQuery(from, from + pageSize - 1)
+    for (const delay of retryDelaysMs) {
+      if (!error && data) break
+      await new Promise(resolve => setTimeout(resolve, delay))
+      ;({ data, error } = await buildQuery(from, from + pageSize - 1))
+    }
+    if (error || !data) {
+      console.error(`[fetchAllRows] rows from ${from} could not be read:`, error)
+      throw new Error('Some records could not be loaded', { cause: error })
+    }
     all = all.concat(data)
     if (data.length < pageSize) break
     from += pageSize
