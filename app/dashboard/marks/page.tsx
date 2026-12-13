@@ -39,7 +39,7 @@ import type { ExamType, Subject, Learner, Mark } from "@/lib/types";
 import { parseMarkInput } from "@/lib/marks-entry";
 import { getStoredTeacherId } from "@/lib/teacher-permissions";
 import { saveMarks, logMarksSubmitted, createExamSession, lockExpiredSessions } from "@/app/actions/marks";
-import { getClassSchoolYear } from "@/app/actions/school-year";
+import { getExamYears } from "@/app/actions/school-year";
 import { yearOptions } from "@/lib/school-year";
 import { fetchClassRoster, activeOnly, rosterForSession, type RosterRow } from "@/lib/session-learners";
 
@@ -154,8 +154,8 @@ export default function MarksPage() {
   // Session selection
   const [selectedSessionId, setSelectedSessionId] = useState<string>("");
   const [selectedYear, setSelectedYear] = useState<string>(CURRENT_YEAR.toString());
-  // The year the school is in: new exams cannot be created after it.
-  const [schoolYear, setSchoolYear] = useState(CURRENT_YEAR);
+  // Years this login may create exams for, the school's current year first.
+  const [examYears, setExamYears] = useState<number[]>([CURRENT_YEAR]);
   const [selectedTerm, setSelectedTerm] = useState<string>("");
   const [isCreateSessionOpen, setIsCreateSessionOpen] = useState(false);
 
@@ -169,11 +169,11 @@ export default function MarksPage() {
   useEffect(() => {
     if (!currentClass?.id) return;
     let cancelled = false;
-    getClassSchoolYear(currentClass.id)
-      .then((year) => {
-        if (cancelled || year === null) return;
-        setSchoolYear(year);
-        setNewSession((prev) => ({ ...prev, year: year.toString() }));
+    getExamYears(currentClass.id)
+      .then((years) => {
+        if (cancelled || !years) return;
+        setExamYears(years);
+        setNewSession((prev) => ({ ...prev, year: years[0].toString() }));
       })
       .catch((err) => console.error('[marks] school year:', err));
     return () => { cancelled = true };
@@ -402,7 +402,7 @@ export default function MarksPage() {
     setIsCreateSessionOpen(false);
     setSelectedYear(data.year.toString());
     setSelectedTerm("");
-    setNewSession({ exam_type_id: "", term: "", year: schoolYear.toString() });
+    setNewSession({ exam_type_id: "", term: "", year: examYears[0].toString() });
   };
 
   const markMin = isLowerGradePointsEntry ? 1 : 0;
@@ -1063,7 +1063,7 @@ export default function MarksPage() {
                     <SelectValue placeholder="Select year" />
                   </SelectTrigger>
                   <SelectContent>
-                    {[schoolYear, schoolYear - 1, schoolYear - 2].map((year) => (
+                    {examYears.map((year) => (
                       <SelectItem key={year} value={year.toString()}>
                         {year}
                       </SelectItem>

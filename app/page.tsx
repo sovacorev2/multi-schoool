@@ -262,8 +262,8 @@ function HomePageContent() {
         const ensured = await ensureExamSession(selectedClass, selectedExamType, selectedTerm, parseInt(selectedYear))
         if (!ensured.success) {
           console.error('[home] Could not prepare the exam session:', ensured.error)
-          // Don't fail login, but say why the new year's exam is missing.
-          if (ensured.yearNotStarted) alert(ensured.error)
+          // Don't fail login, but say why that year's exam is missing.
+          if (ensured.wrongYear) alert(ensured.error)
         }
       } catch (sessionError) {
         console.error('[v0] Session creation error (non-fatal):', sessionError)

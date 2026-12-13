@@ -15,7 +15,7 @@ import {
   type PromotionClass,
   type PromotionMove,
 } from '@/app/actions/promotion'
-import { StartSchoolYear } from '@/components/start-school-year'
+import Link from 'next/link'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -28,7 +28,6 @@ export default function PromotionsPage() {
   const { currentSchool } = useSchool()
   const [year, setYear] = useState(() => promotionYear())
   const [placed, setPlaced] = useState(0)
-  const [refreshKey, setRefreshKey] = useState(0)
   const [classes, setClasses] = useState<PromotionClass[]>([])
   const [batches, setBatches] = useState<PromotionBatch[]>([])
   const [dest, setDest] = useState<Record<string, string>>({})
@@ -65,7 +64,6 @@ export default function PromotionsPage() {
     setBatches(res.batches)
     setYear(res.year)
     setPlaced(res.alreadyPlaced)
-    setRefreshKey((k) => k + 1)
     setDest(defaults)
     setRepeaters(new Set())
     setError(null)
@@ -135,7 +133,9 @@ export default function PromotionsPage() {
 
   return (
     <div className="space-y-6">
-      {currentSchool?.id && <StartSchoolYear schoolId={currentSchool.id} refreshKey={refreshKey} />}
+      <p className="text-sm">
+        Promoting is one step of closing the year. See all the steps on <Link href="/admin-portal/new-year" className="font-medium text-blue-700 underline">New School Year</Link>.
+      </p>
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><ArrowUpCircle className="w-5 h-5" /> End-of-year promotion</CardTitle>

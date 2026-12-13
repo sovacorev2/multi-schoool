@@ -6,8 +6,8 @@ import { getSchoolYearStatus, startSchoolYear, type SchoolYearStatus } from '@/a
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
-/** `refreshKey` changes after a promotion or undo, so the card re-checks it. */
-export function StartSchoolYear({ schoolId, refreshKey }: { schoolId: string; refreshKey: number }) {
+/** Used by the school admin (New School Year) and by the super admin. */
+export function StartSchoolYear({ schoolId, onStarted }: { schoolId: string; onStarted?: () => void }) {
   const [status, setStatus] = useState<SchoolYearStatus | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -23,7 +23,7 @@ export function StartSchoolYear({ schoolId, refreshKey }: { schoolId: string; re
     setIsLoading(false)
   }, [schoolId])
 
-  useEffect(() => { load() }, [load, refreshKey])
+  useEffect(() => { load() }, [load])
 
   const start = async () => {
     if (!status) return
@@ -31,12 +31,13 @@ export function StartSchoolYear({ schoolId, refreshKey }: { schoolId: string; re
     const ok = confirm(
       promoted
         ? `Start ${next}?\n\nTeachers will be able to create ${next} exams. All ${current} exams and marks stay saved. This cannot be undone here.`
-        : `You have NOT promoted learners at the end of ${current}.\n\nIf you start ${next} now, ${next} marks will be entered under the learners' old classes.\n\nOnly continue if your learners are already in their ${next} classes.`,
+        : `You have NOT promoted learners at the end of ${current}.\n\nIf you start ${next} now, ${next} marks will be entered under the learners' old classes.\n\nOnly continue if the learners are already in their ${next} classes.`,
     )
     if (!ok) return
     setIsStarting(true)
     try {
       const res = await startSchoolYear(schoolId, next, !promoted)
+      if (res.success) onStarted?.()
       setMessage(res.success ? `${next} has started. Teachers can now create ${next} exams.` : res.error || `Could not start ${next}`)
     } catch (err) {
       console.error('[StartSchoolYear]', err)
@@ -52,7 +53,7 @@ export function StartSchoolYear({ schoolId, refreshKey }: { schoolId: string; re
         <CardTitle className="flex items-center gap-2"><CalendarCheck className="w-5 h-5" /> School year</CardTitle>
         <CardDescription>
           {isLoading ? 'Checking...' : status
-            ? `Your school is in ${status.current}. Teachers cannot create ${status.next} exams until you start ${status.next}. Marks from earlier years stay saved.`
+            ? `This school is in ${status.current}. Teachers cannot create ${status.next} exams until you start ${status.next}. Marks from earlier years stay saved.`
             : 'Could not load the school year. Refresh the page to try again.'}
         </CardDescription>
       </CardHeader>
@@ -62,7 +63,7 @@ export function StartSchoolYear({ schoolId, refreshKey }: { schoolId: string; re
           {status.canStart ? (
             <>
               <p className="text-sm">
-                {status.promoted ? `Learners have been promoted at the end of ${status.current}.` : `First promote your learners below, then start ${status.next}.`}
+                {status.promoted ? `Learners have been promoted at the end of ${status.current}.` : `The learners have not been promoted at the end of ${status.current}. Do that first, then start ${status.next}.`}
               </p>
               <Button onClick={start} disabled={isStarting} variant={status.promoted ? 'default' : 'outline'}>
                 {isStarting && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}

@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { superAdminUpdateSchool, superAdminCreateSchool } from '@/app/actions/school-admin'
 import { listSchoolsForSuperAdmin } from '@/app/actions/school-details'
+import { StartSchoolYear } from '@/components/start-school-year'
 import { isTestSchool } from '@/lib/test-school'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -1103,6 +1104,8 @@ export default function SuperAdminPage() {
                         </div>
                       </div>
                     </div>
+
+                    <div className="mt-4"><StartSchoolYear schoolId={school.id} /></div>
 
                     {/* Payments (NCBA STK Push) */}
                     <div className="bg-white rounded-lg border border-gray-200 p-4 mt-4">

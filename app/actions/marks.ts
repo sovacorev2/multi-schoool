@@ -3,7 +3,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { canEditSubject, getClassAccess, isUuid, logActivity } from '@/lib/server/access'
 import { currentSchoolYear } from '@/lib/server/school-year'
-import { yearNotStartedMessage } from '@/lib/school-year'
+import { pastYearMessage, yearNotStartedMessage } from '@/lib/school-year'
 import { clientIp, consumeQuota } from '@/lib/server/rate-limit'
 
 // Marks entry and exam sessions, written on the server.
@@ -182,6 +182,7 @@ export async function createExamSession(
   const schoolYear = await currentSchoolYear(access.schoolId)
   if (schoolYear === null) return { success: false, error: 'Could not check the school year. Please try again.' }
   if (year > schoolYear) return { success: false, error: yearNotStartedMessage(year) }
+  if (year < schoolYear && access.role !== 'admin') return { success: false, error: pastYearMessage(year, schoolYear) }
 
   const supabase = await createClient()
   const { data: examType } = await supabase.from('exam_types').select('id, name, school_id').eq('id', examTypeId).maybeSingle()
@@ -248,17 +249,16 @@ export async function lockExpiredSessions(classId: string): Promise<{ lockedIds:
  * The class picker calls this BEFORE the teacher logs in (it always did),
  * so it stays open to the public but can only create an empty session for
  * a real class with an exam type of the same school that applies to that
- * class, within two years of now, and it is rate limited per IP.
+ * class, in the year the school is in, and it is rate limited per IP.
  */
 export async function ensureExamSession(
   classId: string,
   examTypeId: string,
   term: string,
   year: number,
-): Promise<{ success: boolean; error?: string; session?: any; created?: boolean; yearNotStarted?: boolean }> {
+): Promise<{ success: boolean; error?: string; session?: any; created?: boolean; wrongYear?: boolean }> {
   if (!isUuid(classId) || !isUuid(examTypeId)) return { success: false, error: 'Choose a class and exam type' }
   if (!TERMS.has(term)) return { success: false, error: 'Choose a term' }
-  const thisYear = new Date().getFullYear()
   if (!Number.isInteger(year) || year < 2000 || year > 2100) return { success: false, error: 'Choose a valid year' }
 
   const supabase = await createClient()
@@ -272,7 +272,6 @@ export async function ensureExamSession(
     .limit(1)
   if (existing && existing.length > 0) return { success: true, session: existing[0], created: false }
 
-  if (Math.abs(year - thisYear) > 2) return { success: false, error: 'No exam session exists for that year' }
   const ip = await clientIp()
   if (!(await consumeQuota(`ensure-session:${ip}`, 30))) return { success: false, error: 'Too many requests. Please wait a few minutes.' }
 
@@ -287,7 +286,9 @@ export async function ensureExamSession(
 
   const schoolYear = await currentSchoolYear(cls.school_id)
   if (schoolYear === null) return { success: false, error: 'Could not check the school year. Please try again.' }
-  if (year > schoolYear) return { success: false, yearNotStarted: true, error: yearNotStartedMessage(year) }
+  if (year !== schoolYear) {
+    return { success: false, wrongYear: true, error: year > schoolYear ? yearNotStartedMessage(year) : pastYearMessage(year, schoolYear) }
+  }
 
   const { data, error } = await supabase
     .from('sessions')
