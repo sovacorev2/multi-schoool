@@ -5,6 +5,7 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { useSchool, type School } from '@/lib/school-context'
+import { PUBLIC_SCHOOL_COLUMNS } from '@/lib/school-fields'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { School as SchoolIcon, ChevronRight } from 'lucide-react'
@@ -31,7 +32,7 @@ export default function SchoolSelectionPage() {
         const supabase = createClient()
         const { data, error } = await supabase
           .from('schools')
-          .select('*')
+          .select(PUBLIC_SCHOOL_COLUMNS)
           .eq('is_active', true)
           .order('name')
 

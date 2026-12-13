@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { getLockedSchoolAmount } from '@/app/actions/school-details'
 import { Mail, Phone, Smartphone, Loader2, CheckCircle2 } from 'lucide-react'
 
 const SUPPORT_EMAIL = 'admin@shuletechsolutions.co.ke'
@@ -27,7 +28,7 @@ export function SchoolLockedScreen({
   school,
   variant = 'public',
 }: {
-  school: { id?: string; name: string; code?: string; logo_url?: string | null; primary_color?: string | null; payment_amount?: number | null }
+  school: { id?: string; name: string; code?: string; logo_url?: string | null; primary_color?: string | null }
   variant?: 'public' | 'admin'
 }) {
   const [phoneNumber, setPhoneNumber] = useState('')
@@ -41,7 +42,17 @@ export function SchoolLockedScreen({
     `Reactivate ${school.name}${school.code ? ` (${school.code})` : ''}`
   )}&body=${encodeURIComponent(`Hello ShuleTech,\n\nWe would like to reactivate access for ${school.name}.\n\n`)}`
 
-  const canPay = variant === 'admin' && !!school.id && !!school.payment_amount
+  const [amount, setAmount] = useState<number | null>(null)
+  useEffect(() => {
+    if (variant !== 'admin' || !school.id) return
+    let cancelled = false
+    getLockedSchoolAmount(school.id)
+      .then((a) => { if (!cancelled) setAmount(a) })
+      .catch((err) => console.error('[locked screen] amount:', err))
+    return () => { cancelled = true }
+  }, [variant, school.id])
+
+  const canPay = variant === 'admin' && !!school.id && !!amount
 
   const startCooldown = () => {
     setCooldown(RESEND_COOLDOWN_SECONDS)
@@ -147,7 +158,7 @@ export function SchoolLockedScreen({
                 <div className="text-left space-y-3 bg-muted dark:bg-muted rounded-lg p-4">
                   <div className="text-center">
                     <p className="text-sm text-muted-foreground dark:text-muted-foreground">Subscription due</p>
-                    <p className="text-2xl font-bold text-foreground dark:text-foreground">KES {school.payment_amount!.toLocaleString()}</p>
+                    <p className="text-2xl font-bold text-foreground dark:text-foreground">KES {amount!.toLocaleString()}</p>
                   </div>
                   <div>
                     <Label htmlFor="pay-phone" className="text-xs">M-Pesa phone number</Label>

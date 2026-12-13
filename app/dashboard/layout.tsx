@@ -8,6 +8,7 @@ import { useClass } from '@/lib/class-context'
 import { useSchool } from '@/lib/school-context'
 import { logoutTeacher, logoutAdmin } from '@/app/actions/auth'
 import { getMyClassAccess, type MyClassAccess } from '@/app/actions/access'
+import { getSchoolContact } from '@/app/actions/school-details'
 import { LogOut, Users, BookOpen, ClipboardList, FileText, ChevronDown, Shield, Clock, AlertTriangle, TrendingUp, CalendarClock, Award } from 'lucide-react'
 import { examForClassName } from '@/lib/national-exams'
 import { createClient } from '@/lib/supabase/client'
@@ -34,7 +35,7 @@ export default function DashboardLayout({
   const router = useRouter()
   const pathname = usePathname()
   const { currentClass, currentSession, setCurrentClass, setCurrentSession, setIsAdminBypass } = useClass()
-  const { currentSchool, clearSchool } = useSchool()
+  const { currentSchool, setCurrentSchool } = useSchool()
 
   // A cached currentSchool can be stale (locked after it was last fetched), so
   // re-verify is_active fresh on every visit instead of trusting localStorage -
@@ -55,6 +56,20 @@ export default function DashboardLayout({
       })
     return () => { cancelled = true }
   }, [currentSchool?.id])
+
+  // Contact details printed on reports are only given to a logged-in browser.
+  useEffect(() => {
+    if (!isAuthenticated || !currentSchool) return
+    let cancelled = false
+    getSchoolContact(currentSchool.id)
+      .then((contact) => {
+        if (cancelled || !contact) return
+        const same = currentSchool.email === contact.email && currentSchool.phone === contact.phone && currentSchool.address === contact.address
+        if (!same) setCurrentSchool({ ...currentSchool, ...contact })
+      })
+      .catch((err) => console.error('[dashboard] school contact details:', err))
+    return () => { cancelled = true }
+  }, [isAuthenticated, currentSchool?.id])
 
   const handleLogout = async () => {
     try {

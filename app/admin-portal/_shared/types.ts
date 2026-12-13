@@ -43,9 +43,3 @@ export interface Deadline {
   class_name?: string
   exam_type?: string
 }
-
-// The full school record fetched at auth time (and re-fetched on save) - every
-// admin-portal page/section that needs school fields reads it from AdminSchoolContext
-// instead of re-querying, so Settings' edits are immediately visible everywhere.
-export const SCHOOL_SELECT_FIELDS =
-  'id, name, short_name, code, tagline, email, phone, address, logo_url, primary_color, is_active, feature_report_cards, feature_whatsapp_reports, feature_bulk_sms, feature_certificates, feature_pin_management, feature_timetabling, feature_exam_hub, subscription_plan, subscription_expires_at, enable_pin_login, pin_login_enabled_at, payment_amount'

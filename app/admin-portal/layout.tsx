@@ -20,9 +20,11 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '
 import { AdminPWARegistration } from '@/components/admin-pwa-registration'
 import { SchoolLockedScreen } from '@/components/school-locked-screen'
 import { AdminSchoolProvider, useAdminSchool } from './_shared/AdminSchoolContext'
-import { SCHOOL_SELECT_FIELDS, type School } from './_shared/types'
+import type { School } from './_shared/types'
 import { sessionAuthKey } from './_shared/utils'
 import { verifyAdminPassword, checkAdminAuth } from '@/app/actions/auth'
+import { getSchoolForAdmin } from '@/app/actions/school-details'
+import { PUBLIC_SCHOOL_COLUMNS } from '@/lib/school-fields'
 
 const BASE_NAV_ITEMS = [
   { href: '/admin-portal', label: 'Overview', icon: Clock, exact: true },
@@ -90,7 +92,7 @@ function AdminPortalShell({ children }: { children: React.ReactNode }) {
     // sees the "locked, contact ShuleTech" screen instead of a dead-end spinner.
     const { data } = await supabase
       .from('schools')
-      .select(SCHOOL_SELECT_FIELDS)
+      .select(PUBLIC_SCHOOL_COLUMNS)
       .eq('code', code)
       .single()
 
@@ -128,12 +130,7 @@ function AdminPortalShell({ children }: { children: React.ReactNode }) {
         setIsRestoringSession(false)
         return
       }
-      const supabase = createClient()
-      const { data: schoolData } = await supabase
-        .from('schools')
-        .select(SCHOOL_SELECT_FIELDS)
-        .eq('id', currentSchool.id)
-        .single()
+      const schoolData = await getSchoolForAdmin(currentSchool.id)
       if (cancelled) return
       if (schoolData) {
         setSchool(schoolData as unknown as School)
@@ -177,13 +174,7 @@ function AdminPortalShell({ children }: { children: React.ReactNode }) {
         return
       }
 
-      const supabase = createClient()
-      const { data: schoolData } = await supabase
-        .from('schools')
-        .select(SCHOOL_SELECT_FIELDS)
-        .eq('id', currentSchool.id)
-        .single()
-
+      const schoolData = await getSchoolForAdmin(currentSchool.id)
       if (schoolData) {
         setSchool(schoolData as unknown as School)
         setIsAuthenticated(true)

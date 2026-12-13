@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic'
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { superAdminUpdateSchool, superAdminCreateSchool } from '@/app/actions/school-admin'
+import { listSchoolsForSuperAdmin } from '@/app/actions/school-details'
 import { isTestSchool } from '@/lib/test-school'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -119,14 +120,9 @@ export default function SuperAdminPage() {
 
   async function fetchSchools() {
     setIsLoading(true)
-    const { data, error } = await supabase
-      .from('schools')
-      .select('*')
-      .order('name')
-    
-    if (!error && data) {
-      setSchools(data)
-    }
+    const result = await listSchoolsForSuperAdmin()
+    if (result.success) setSchools(result.schools)
+    else alert(result.error)
     setIsLoading(false)
   }
 

@@ -62,11 +62,11 @@ test('reads carry the pass, and many reads share one request for it', async () =
 
 test('login page tables, other addresses and the requisition pages are left alone', async () => {
   const f = make()
-  for (const t of ['schools', 'classes_public', 'exam_types']) await read(f, t)
+  for (const t of ['schools', 'exam_types']) await read(f, t)
   await f(`${DB}/auth/v1/user`, { headers: { Authorization: 'Bearer public' } })
   path = '/requisition/new'
   await read(f, 'profiles')
-  assert.deepEqual(calls, Array(5).fill('Bearer public'))
+  assert.deepEqual(calls, Array(4).fill('Bearer public'))
 })
 
 test('a new login gets a new pass at once', async () => {

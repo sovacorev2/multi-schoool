@@ -27,6 +27,27 @@ function safeExtension(fileName: string): string {
   return m ? `.${m[1].toLowerCase()}` : ''
 }
 
+/** Super admin: the library list (never the file itself, which can be large). */
+export async function listResources(): Promise<{ success: boolean; error?: string; resources: any[] }> {
+  if (!(await isSuperAdmin())) return { success: false, error: 'Please log in as the super admin again.', resources: [] }
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('resources')
+    .select('id, resource_type, title, description, class_level, subject, term, file_name, file_size_bytes, storage_path, created_at')
+    .order('created_at', { ascending: false })
+  if (error) return { success: false, error: 'Could not load the resources', resources: [] }
+  return { success: true, resources: data || [] }
+}
+
+/** Super admin: the address of one file. */
+export async function getResourceFile(id: string): Promise<{ success: boolean; error?: string; url?: string }> {
+  if (!(await isSuperAdmin())) return { success: false, error: 'Please log in as the super admin again.' }
+  if (!isUuid(id)) return { success: false, error: 'Resource not found' }
+  const supabase = await createClient()
+  const { data } = await supabase.from('resources').select('file_data_url').eq('id', id).maybeSingle()
+  return data?.file_data_url ? { success: true, url: data.file_data_url } : { success: false, error: 'Resource not found' }
+}
+
 /** Step 1: get a signed URL to upload one file into the resources bucket. */
 export async function createResourceUpload(
   resourceType: string,

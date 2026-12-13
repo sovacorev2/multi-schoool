@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { createResourceUpload, saveResource, deleteResource } from '@/app/actions/resources'
+import { createResourceUpload, saveResource, deleteResource, listResources, getResourceFile } from '@/app/actions/resources'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -61,14 +61,9 @@ export default function SuperAdminResourcesPage() {
 
   const loadResources = async () => {
     setIsLoading(true)
-    const supabase = createClient()
-    // Never select file_data_url here - it's a base64 blob that could be
-    // several MB per row; the list only needs lightweight metadata.
-    const { data } = await supabase
-      .from('resources')
-      .select('id, resource_type, title, description, class_level, subject, term, file_name, file_size_bytes, storage_path, created_at')
-      .order('created_at', { ascending: false })
-    setResources((data || []) as ResourceRow[])
+    const result = await listResources()
+    if (result.success) setResources(result.resources as ResourceRow[])
+    else alert(result.error)
     setIsLoading(false)
   }
 
@@ -140,17 +135,16 @@ export default function SuperAdminResourcesPage() {
 
   const handleDownload = async (resource: ResourceRow) => {
     setDownloadingId(resource.id)
-    const supabase = createClient()
-    const { data, error } = await supabase.from('resources').select('file_data_url').eq('id', resource.id).single()
+    const file = await getResourceFile(resource.id)
     setDownloadingId(null)
-    if (error || !data) {
-      alert(`Failed to load file: ${error?.message || 'not found'}`)
+    if (!file.success || !file.url) {
+      alert(`Failed to load file: ${file.error || 'not found'}`)
       return
     }
     // Cross-origin URLs (Supabase Storage's public URL) ignore the anchor
     // "download" attribute in most browsers - opening in a new tab works
     // reliably for both that and legacy base64 data: URLs.
-    window.open(data.file_data_url, '_blank', 'noopener,noreferrer')
+    window.open(file.url, '_blank', 'noopener,noreferrer')
   }
 
   const handleDelete = async (id: string) => {

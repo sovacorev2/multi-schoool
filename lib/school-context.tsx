@@ -9,9 +9,10 @@ export interface School {
   short_name: string | null
   code: string
   tagline: string | null
-  email: string | null
-  phone: string | null
-  address: string | null
+  /** Filled in after login (getSchoolContact) */
+  email?: string | null
+  phone?: string | null
+  address?: string | null
   logo_url: string | null
   primary_color: string
   is_active: boolean
@@ -24,9 +25,6 @@ export interface School {
   feature_pin_management?: boolean
   feature_timetabling?: boolean
   feature_exam_hub?: boolean
-  subscription_plan?: string
-  subscription_expires_at?: string | null
-  payment_amount?: number | null
   enable_pin_login?: boolean
   pin_login_enabled_at?: string | null
 }

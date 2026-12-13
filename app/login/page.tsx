@@ -80,7 +80,6 @@ export default function LoginPage() {
     setIsLoading(true)
 
     try {
-      const supabase = createClient()
       const selectedClassObj = classes.find((c) => c.id === selectedClass)
 
       if (!selectedClassObj) {
@@ -88,24 +87,10 @@ export default function LoginPage() {
         return
       }
 
-      const { data: sessions, error: sessionsError } = await supabase
-        .from('sessions')
-        .select('*, exam_types(*)')
-        .eq('class_id', selectedClass)
-        .eq('exam_type_id', selectedExamType)
-        .eq('term', selectedTerm)
-        .eq('year', parseInt(selectedYear))
-
-      if (sessionsError) throw sessionsError
-
-      let session: Session
-      if (sessions && sessions.length > 0) {
-        session = sessions[0]
-      } else {
-        const ensured = await ensureExamSession(selectedClass, selectedExamType, selectedTerm, parseInt(selectedYear))
-        if (!ensured.success) throw new Error(ensured.error || 'Could not create the exam session')
-        session = ensured.session
-      }
+      // Finds the exam, or creates it when there is none yet
+      const ensured = await ensureExamSession(selectedClass, selectedExamType, selectedTerm, parseInt(selectedYear))
+      if (!ensured.success) throw new Error(ensured.error || 'Could not open the exam session')
+      const session: Session = ensured.session
 
       setCurrentClass(selectedClassObj)
       setCurrentSession(session)

@@ -16,6 +16,7 @@ import { isNetworkError, getFallbackData, cacheFallbackData } from '@/lib/fallba
 import { cachedFetch, cacheInvalidatePrefix, TTL } from '@/lib/query-cache'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { fetchGradeRanking } from '@/lib/grade-ranking'
+import { buildTermHistory } from '@/lib/term-history'
 import { Button } from '@/components/ui/button'
 import {
   Select,
@@ -2283,87 +2284,27 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                     })
                   }
 
-                  // STEP 2: Fetch term history for trend graph
-                  const termHistory: Record<string, any[]> = {}
-                  
-                  try {
-                    const learnerIds = finalResults.map(r => r.learner.id)
-                    
-                    if (learnerIds.length > 0) {
-                      try {
-                        // Get ALL marks across all terms and exams for these learners.
-                        // Paged: a class passes 1000 marks within a few exams.
-                        const historyMarks = await fetchAllRows<any>((from, to) =>
-                          supabase
-                            .from('marks')
-                            .select('learner_id, score, year, term, exam_type_id, exam_types(name)')
-                            .in('learner_id', learnerIds)
-                            .order('id')
-                            .range(from, to)
-                        )
-
-                        if (historyMarks.length > 0) {
-                          // Build history for each learner
-                          finalResults.forEach(result => {
-                            const lid = result.learner.id
-                            termHistory[lid] = []
-                            
-                            try {
-                              // Collect all unique exams for this learner
-                              const exams = new Map<string, {term: string, examType: string, total: number, count: number}>()
-                              
-                              historyMarks
-                                .filter(m => m && m.learner_id === lid)
-                                .forEach(m => {
-                                  if (!m || !m.term || !m.exam_type_id) return
-                                  const key = `${m.term}|${m.exam_type_id}`
-                                  if (!exams.has(key)) {
-                                    exams.set(key, {
-                                      term: m.term,
-                                      examType: m.exam_types?.name || 'Unknown',
-                                      total: 0,
-                                      count: 0
-                                    })
-                                  }
-                                  const exam = exams.get(key)!
-                                  if (m.score !== null) {
-                                    exam.total += Number(m.score) || 0
-                                    exam.count += 1
-                                  }
-                                })
-                              
-                              // Sort by term order (1, 2, 3) then by exam type
-                              const examOrder: Record<string, number> = { 'Opener': 0, 'Mid-Term': 1, 'End-Term': 2 }
-                              const sorted = Array.from(exams.values())
-                                .sort((a, b) => {
-                                  const termA = parseInt(a.term) || 0
-                                  const termB = parseInt(b.term) || 0
-                                  if (termA !== termB) return termA - termB
-                                  return (examOrder[a.examType] || 999) - (examOrder[b.examType] || 999)
-                                })
-                              
-                              termHistory[lid] = sorted.map(e => ({
-                                term: e.term,
-                                exam_type: e.examType,
-                                total: e.total,
-                                count: e.count,
-                                average: e.count > 0 ? e.total / e.count : 0
-                              }))
-                            } catch (historyErr) {
-                              console.error('[v0] Error building history for learner', lid, ':', historyErr)
-                              termHistory[lid] = []
-                            }
-                          })
-                          
-                        }
-                      } catch (historyFetchErr) {
-                        console.error('[v0] ✗ History marks fetch error:', historyFetchErr)
-                      }
+                  // STEP 2: Fetch term history for trend graph: the exams of the
+                  // printed exam's own year, so each year starts a new graph.
+                  // Paged: a class passes 1000 marks within a few exams.
+                  let termHistory: Record<string, any[]> = {}
+                  const learnerIds = finalResults.map(r => r.learner.id)
+                  if (learnerIds.length > 0 && selectedSession) {
+                    try {
+                      termHistory = buildTermHistory(await fetchAllRows<any>((from, to) =>
+                        supabase
+                          .from('marks')
+                          .select('learner_id, score, sessions!inner(year, term, exam_type_id, exam_types(name, display_order))')
+                          .in('learner_id', learnerIds)
+                          .eq('sessions.year', selectedSession.year)
+                          .order('id')
+                          .range(from, to)
+                      ))
+                    } catch (err) {
+                      console.error('[marklist] Report card graph history failed:', err)
                     }
-                  } catch (err) {
-                    console.error('[v0] ✗ History outer error:', err)
                   }
-                  
+
                   setReportModalData(finalResults)
                   setTermHistory(termHistory)
 

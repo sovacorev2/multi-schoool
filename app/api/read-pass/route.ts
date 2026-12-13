@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
-import { getIdentity } from '@/lib/server/access'
-import { createReadPass, schoolOfIdentity, READ_PASS_SECONDS } from '@/lib/server/read-pass'
+import { getMySchoolId } from '@/lib/server/my-school'
+import { createReadPass, READ_PASS_SECONDS } from '@/lib/server/read-pass'
 
 export const dynamic = 'force-dynamic'
 
@@ -11,14 +10,7 @@ export async function GET() {
   const reply = (token: string | null) =>
     NextResponse.json({ token, expiresIn: token ? READ_PASS_SECONDS : 0 }, { headers: { 'Cache-Control': 'no-store' } })
 
-  const id = await getIdentity()
-  let classSchoolId: string | null = null
-  if (id.classLogin && !id.classLogin.schoolId) {
-    const supabase = await createClient()
-    const { data } = await supabase.from('classes').select('school_id').eq('id', id.classLogin.classId).maybeSingle()
-    classSchoolId = data?.school_id ?? null
-  }
-  const schoolId = schoolOfIdentity(id, classSchoolId)
+  const schoolId = await getMySchoolId()
   if (!schoolId) return reply(null)
 
   const token = createReadPass(schoolId)

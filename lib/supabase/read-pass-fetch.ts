@@ -1,8 +1,9 @@
 // Browser side of the school pass (lib/server/read-pass.ts): adds the pass to
 // every table read, so the pages keep their normal supabase.from(...) calls.
 
-/** Read by the login pages before anyone logs in; no pass needed. */
-const PUBLIC_TABLES = new Set(['schools', 'classes_public', 'exam_types'])
+/** The same for everyone, logged in or not; no pass needed. (classes_public
+ * shows the class teacher's name only to a pass of that school.) */
+const PUBLIC_TABLES = new Set(['schools', 'exam_types'])
 const REFRESH_BEFORE_MS = 60_000
 /** How long "not logged in" is remembered. A login is noticed at once. */
 const NO_PASS_MS = 30_000
