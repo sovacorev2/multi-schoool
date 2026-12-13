@@ -1,7 +1,7 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
-import { getIdentity, isUuid, logActivity } from '@/lib/server/access'
+import { getIdentity, isUuid, logActivity, superAdminActor } from '@/lib/server/access'
 import { alreadyPlaced, promotionYear } from '@/lib/school-year'
 
 // End-of-year promotion (admin portal > Promotions). School admin or super
@@ -13,7 +13,7 @@ async function adminActor(schoolId: string): Promise<string | null> {
   if (!isUuid(schoolId)) return null
   const id = await getIdentity()
   if (id.adminSchoolId === schoolId) return 'School admin'
-  if (id.superAdmin) return 'ShuleTech super admin'
+  if (id.superAdmin) return superAdminActor(id)
   return null
 }
 

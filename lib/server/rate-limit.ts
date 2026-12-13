@@ -20,6 +20,9 @@ export const LIMITS = {
   classPassword: 10, // per class + IP
   adminPassword: 8, // per school + IP
   superAdmin: 5, // per IP
+  staffEmail: 20, // per staff address, from anywhere
+  staffLinkIp: 5, // "set your password" emails asked for, per IP
+  staffLinkEmail: 3, // and per staff address
 } as const
 
 export async function clientIp(): Promise<string> {

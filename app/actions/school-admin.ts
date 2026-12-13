@@ -1,7 +1,7 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
-import { getIdentity, isUuid, logActivity } from '@/lib/server/access'
+import { getIdentity, isUuid, logActivity, superAdminActor } from '@/lib/server/access'
 import { hashPassword } from '@/lib/server/passwords'
 import { clientIp, consumeQuota } from '@/lib/server/rate-limit'
 
@@ -111,8 +111,9 @@ function describe(updates: Record<string, unknown>, schoolName: string): { actio
 
 /** Super admin: change any allowed field of a school. */
 export async function superAdminUpdateSchool(schoolId: string, updates: Record<string, unknown>): Promise<Result> {
+  const id = await getIdentity()
   if (!isUuid(schoolId)) return { success: false, error: 'School not found' }
-  if (!(await getIdentity()).superAdmin) return { success: false, error: 'Please log in as the super admin again.' }
+  if (!id.superAdmin) return { success: false, error: 'Please log in as the super admin again.' }
   const c = cleanUpdates(updates)
   if (!c.ok) return { success: false, error: c.error }
   const supabase = await createClient()
@@ -120,7 +121,7 @@ export async function superAdminUpdateSchool(schoolId: string, updates: Record<s
   if (error) return { success: false, error: error.message.includes('column') ? `${error.message} (a database migration may still need to be run)` : 'Could not save the change' }
   if (!data) return { success: false, error: 'School not found' }
   const d = describe(c.value, data.name)
-  await logActivity({ schoolId, action: d.action, details: d.details, actor: 'Super Admin' })
+  await logActivity({ schoolId, action: d.action, details: d.details, actor: superAdminActor(id) })
   return { success: true }
 }
 
@@ -132,7 +133,8 @@ export async function superAdminCreateSchool(input: {
   phone?: string | null
   email?: string | null
 }): Promise<{ success: boolean; error?: string; school?: any }> {
-  if (!(await getIdentity()).superAdmin) return { success: false, error: 'Please log in as the super admin again.' }
+  const id = await getIdentity()
+  if (!id.superAdmin) return { success: false, error: 'Please log in as the super admin again.' }
   const code = typeof input?.code === 'string' ? input.code.trim().toLowerCase().replace(/\s+/g, '-') : ''
   if (!/^[a-z0-9][a-z0-9-]{1,49}$/.test(code)) return { success: false, error: 'School code: letters, numbers and dashes only' }
   const c = cleanUpdates({ name: input.name, address: input.address ?? null, phone: input.phone ?? null, email: input.email ?? null })
@@ -152,7 +154,7 @@ export async function superAdminCreateSchool(input: {
     .select()
     .single()
   if (error || !data) return { success: false, error: error?.code === '23505' ? 'That school code is already taken' : 'Could not create the school' }
-  await logActivity({ schoolId: data.id, action: 'school_created', details: `Created school ${data.name} (${code})`, actor: 'Super Admin' })
+  await logActivity({ schoolId: data.id, action: 'school_created', details: `Created school ${data.name} (${code})`, actor: superAdminActor(id) })
   return { success: true, school: data }
 }
 
@@ -171,7 +173,7 @@ export async function updateSchoolProfile(schoolId: string, updates: Record<stri
   const supabase = await createClient()
   const { error } = await supabase.from('schools').update(c.value).eq('id', schoolId)
   if (error) return { success: false, error: 'Could not save the school settings' }
-  await logActivity({ schoolId, action: 'school_settings_updated', details: 'Updated school information: name, contact, address, color', actor: id.adminSchoolId === schoolId ? 'School admin' : 'Super Admin' })
+  await logActivity({ schoolId, action: 'school_settings_updated', details: 'Updated school information: name, contact, address, color', actor: id.adminSchoolId === schoolId ? 'School admin' : superAdminActor(id) })
   return { success: true }
 }
 
@@ -267,10 +269,9 @@ export async function registerSchool(input: RegisterSchoolInput): Promise<{ succ
   if (credError) return undo('Could not save the admin password')
 
   if (cleanClasses.length > 0) {
-    // Every new class starts with the default password "welcome" (as before),
-    // now stored hashed. Admins change it under Access & Passwords.
-    const welcomeHash = await hashPassword('welcome')
-    const { error } = await supabase.from('classes').insert(cleanClasses.map((k) => ({ ...k, school_id: school.id, password: welcomeHash })))
+    // No password: nobody can log in to a class until the school admin sets one
+    // under Access & Passwords.
+    const { error } = await supabase.from('classes').insert(cleanClasses.map((k) => ({ ...k, school_id: school.id, password: '' })))
     if (error) return undo('Could not create the classes')
   }
 

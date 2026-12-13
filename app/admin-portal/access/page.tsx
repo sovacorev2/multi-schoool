@@ -11,14 +11,20 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Lock, GraduationCap, Shield, Save } from 'lucide-react'
 import type { Class } from '@/lib/types'
 import { sortClasses } from '../_shared/utils'
-import { updateAdminPasswordForCurrentSchool, getClassPasswordsForSchool, setClassPassword } from '@/app/actions/auth'
+import { updateAdminPasswordForCurrentSchool, getClassPasswordsForSchool, setClassPassword, type ClassPasswordStatus } from '@/app/actions/auth'
+
+const STATUS: Record<ClassPasswordStatus, { label: string; className: string }> = {
+  set: { label: 'Set', className: 'bg-green-100 text-green-800' },
+  none: { label: 'Not set', className: 'bg-amber-100 text-amber-800' },
+  welcome: { label: 'Still "welcome"', className: 'bg-red-100 text-red-800' },
+}
 
 export default function AccessPasswordsPage() {
   const { currentSchool } = useSchool()
 
   const [classes, setClasses] = useState<Class[]>([])
   // Passwords are stored hashed, so they can be replaced but never shown.
-  const [hasPassword, setHasPassword] = useState<Record<string, boolean>>({})
+  const [passwordStatus, setPasswordStatus] = useState<Record<string, ClassPasswordStatus>>({})
   const [isLoading, setIsLoading] = useState(true)
   const [classPasswords, setClassPasswords] = useState<{ [key: string]: string }>({})
   const [newAdminPassword, setNewAdminPassword] = useState('')
@@ -29,13 +35,11 @@ export default function AccessPasswordsPage() {
     if (!currentSchool) return
     setIsLoading(true)
     const supabase = createClient()
-    const [{ data }, passwordSet] = await Promise.all([
-      supabase.from('classes_public').select('*').eq('school_id', currentSchool.id).order('display_order'),
-      getClassPasswordsForSchool(currentSchool.id),
-    ])
+    const { data } = await supabase.from('classes_public').select('*').eq('school_id', currentSchool.id).order('display_order')
     if (data) setClasses(sortClasses(data as Class[]))
-    setHasPassword(passwordSet)
     setIsLoading(false)
+    // Takes a second or two in a big school, so the list does not wait for it.
+    setPasswordStatus(await getClassPasswordsForSchool(currentSchool.id))
   }, [currentSchool?.id])
 
   useEffect(() => { loadClasses() }, [loadClasses])
@@ -51,7 +55,7 @@ export default function AccessPasswordsPage() {
     } else {
       setPasswordUpdateSuccess('Password updated for class successfully!')
       setClassPasswords(prev => ({ ...prev, [classId]: '' }))
-      setHasPassword(prev => ({ ...prev, [classId]: true }))
+      setPasswordStatus(prev => ({ ...prev, [classId]: 'set' }))
       setTimeout(() => setPasswordUpdateSuccess(''), 3000)
     }
   }
@@ -79,6 +83,8 @@ export default function AccessPasswordsPage() {
     }
   }
 
+  const stillWelcome = classes.filter(c => passwordStatus[c.id] === 'welcome').length
+
   return (
     <Card>
       <CardHeader>
@@ -92,6 +98,12 @@ export default function AccessPasswordsPage() {
         {passwordUpdateSuccess && (
           <div className="bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded-lg text-sm">
             {passwordUpdateSuccess}
+          </div>
+        )}
+
+        {stillWelcome > 0 && (
+          <div className="bg-red-50 border border-red-200 text-red-900 px-4 py-3 rounded-lg text-sm">
+            {stillWelcome === 1 ? '1 class still uses' : `${stillWelcome} classes still use`} the password &quot;welcome&quot;, which is easy to guess. Set a new one for each class marked in red, then give it to the teachers.
           </div>
         )}
 
@@ -120,9 +132,13 @@ export default function AccessPasswordsPage() {
                     <tr key={c.id} className="border-t">
                       <td className="p-3 font-medium">{c.name}</td>
                       <td className="p-3">
-                        <span className={`px-2 py-1 rounded text-xs font-medium ${hasPassword[c.id] ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}`}>
-                          {hasPassword[c.id] ? 'Set' : 'Not set'}
-                        </span>
+                        {passwordStatus[c.id] ? (
+                          <span className={`px-2 py-1 rounded text-xs font-medium ${STATUS[passwordStatus[c.id]].className}`}>
+                            {STATUS[passwordStatus[c.id]].label}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-gray-400">Checking...</span>
+                        )}
                       </td>
                       <td className="p-3">
                         <Input

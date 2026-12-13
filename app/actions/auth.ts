@@ -6,7 +6,8 @@ import { randomInt } from "crypto"
 import { createSignedValue, readSignedValue, stampLoginChange, COOKIE_OPTIONS, type AuthPayload } from "@/lib/auth-cookies"
 import { hashPassword, verifyStoredPassword } from "@/lib/server/passwords"
 import { clientIp, isLockedOut, recordFailure, clearFailures, LIMITS, LOCKED_OUT_MESSAGE } from "@/lib/server/rate-limit"
-import { logActivity } from "@/lib/server/access"
+import { getIdentity, isSuperAdmin, logActivity, superAdminActor } from "@/lib/server/access"
+import { isSharedPasswordOn } from "@/lib/server/staff"
 
 const ADMIN_COOKIE = "admin_auth"
 const CLASS_COOKIE = "teacher_auth"
@@ -439,19 +440,41 @@ export async function getTeacherPinsForSchool(schoolId: string): Promise<Record<
   return result
 }
 
+/** 'welcome': still the old default that every teacher knows. */
+export type ClassPasswordStatus = 'none' | 'welcome' | 'set'
+
 /** Whether each class has a password. Passwords are stored hashed, so they
  * can no longer be displayed; an admin sets a new one instead of looking up
  * the old one. Admin of that school only. */
-export async function getClassPasswordsForSchool(schoolId: string): Promise<Record<string, boolean>> {
+export async function getClassPasswordsForSchool(schoolId: string): Promise<Record<string, ClassPasswordStatus>> {
   if (!(await checkAdminAuth(schoolId))) return {}
   const supabase = await createClient()
   const { data } = await supabase
     .from('classes')
     .select('id, password')
     .eq('school_id', schoolId)
-  const result: Record<string, boolean> = {}
-  for (const row of data || []) result[row.id] = !!row.password
+  const result: Record<string, ClassPasswordStatus> = {}
+  for (const row of data || []) {
+    result[row.id] = !row.password ? 'none' : (await isOldDefaultPassword(row.password)) ? 'welcome' : 'set'
+  }
   return result
+}
+
+// Classes used to start with the password "welcome", which every teacher at
+// every school knows. New classes start with none; existing ones are flagged.
+const OLD_DEFAULT_PASSWORD = 'welcome'
+
+// Checking a hash is slow on purpose and a given hash never changes its
+// answer, so each is checked once per server instance.
+const oldDefaultCache = new Map<string, boolean>()
+async function isOldDefaultPassword(stored: string): Promise<boolean> {
+  let known = oldDefaultCache.get(stored)
+  if (known === undefined) {
+    known = (await verifyStoredPassword(OLD_DEFAULT_PASSWORD, stored)).ok
+    if (oldDefaultCache.size > 5000) oldDefaultCache.clear()
+    oldDefaultCache.set(stored, known)
+  }
+  return known
 }
 
 /** Admin portal "Access & Passwords": set a class password (stored hashed). */
@@ -459,6 +482,9 @@ export async function setClassPassword(classId: string, newPassword: string): Pr
   if (!UUID_RE.test(classId)) return { success: false, error: 'Class not found' }
   if (typeof newPassword !== 'string' || newPassword.trim().length < 4 || newPassword.length > MAX_SECRET_LENGTH) {
     return { success: false, error: 'Password must be at least 4 characters' }
+  }
+  if (newPassword.trim().toLowerCase() === OLD_DEFAULT_PASSWORD) {
+    return { success: false, error: 'Everyone knows "welcome". Choose a different password.' }
   }
   const supabase = await createClient()
   const { data: cls } = await supabase.from('classes').select('school_id').eq('id', classId).single()
@@ -573,8 +599,9 @@ export async function changeAdminPassword(currentPassword: string, newPassword: 
  * since a school created before school_credentials existed may not have a
  * row yet. */
 export async function setSchoolAdminPassword(schoolId: string, newPassword: string): Promise<{ success: boolean; error?: string }> {
-  if (!(await checkSuperAdminAuth())) {
-    return { success: false, error: "Not authorized" }
+  const id = await getIdentity()
+  if (!id.superAdmin) {
+    return { success: false, error: "Please log in again." }
   }
   if (!UUID_RE.test(schoolId)) return { success: false, error: "School not found" }
   if (typeof newPassword !== "string" || newPassword.length < MIN_ADMIN_PASSWORD || newPassword.length > MAX_SECRET_LENGTH) {
@@ -587,6 +614,7 @@ export async function setSchoolAdminPassword(schoolId: string, newPassword: stri
   if (error) {
     return { success: false, error: error.message }
   }
+  await logActivity({ schoolId, action: "admin_password_reset", details: "School admin password reset", actor: superAdminActor(id) })
   return { success: true }
 }
 
@@ -649,6 +677,9 @@ export async function verifySuperAdminPassword(password: string): Promise<{ succ
     console.error('[auth] SUPER_ADMIN_PASSWORD is not configured')
     return { success: false, error: "Super-admin login is not configured. Set SUPER_ADMIN_PASSWORD." }
   }
+  if (!(await isSharedPasswordOn())) {
+    return { success: false, error: "The shared password has been turned off. Log in with your own email and password." }
+  }
   const limitKey = `super:${await clientIp()}`
   if (await isLockedOut(limitKey, LIMITS.superAdmin)) {
     return { success: false, error: LOCKED_OUT_MESSAGE }
@@ -665,13 +696,13 @@ export async function verifySuperAdminPassword(password: string): Promise<{ succ
 }
 
 export async function checkSuperAdminAuth(): Promise<boolean> {
-  const auth = await readAuthCookie(SUPER_ADMIN_COOKIE)
-  return auth?.role === "super_admin"
+  return isSuperAdmin()
 }
 
 export async function logoutSuperAdmin(): Promise<void> {
   const cookieStore = await cookies()
   cookieStore.delete(SUPER_ADMIN_COOKIE)
+  stampLoginChange(cookieStore)
 }
 
 export interface PaymentHistoryRow {

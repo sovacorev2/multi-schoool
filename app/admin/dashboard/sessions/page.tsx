@@ -53,7 +53,7 @@ import {
 } from "lucide-react";
 import type { ExamType, Class, AuditLog } from "@/lib/types";
 import { getClassesForPasswordManagement, resetClassPassword } from "@/app/actions/auth";
-import { schoolConfig, LOWER_GRADE_CLASSES } from "@/lib/school-config";
+import { LOWER_GRADE_CLASSES } from "@/lib/school-config";
 
 interface SessionWithDetails {
   id: string;
@@ -464,14 +464,13 @@ const { currentSchool } = useSchool();
             <CardHeader>
               <CardTitle>Password Management</CardTitle>
               <CardDescription>
-                Reset passwords for Playgroup to Grade 3 classes. Grade 4-9 use a common password.
+                Reset passwords for Playgroup to Grade 3 classes. Set passwords for any class under Access &amp; Passwords in the Admin Portal.
               </CardDescription>
             </CardHeader>
             <CardContent>
               <div className="space-y-4">
                 <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 text-sm text-blue-800">
-                  <strong>Note:</strong> Grade 4-9 classes use a common password ({schoolConfig.defaultTeacherPassword}). 
-                  PP1 to Grade 3 teachers set their own passwords on first login.
+                  <strong>Note:</strong> After a reset, the class cannot be opened with a password until you set a new one.
                 </div>
                 
                 {lowerClassPasswords.length === 0 ? (

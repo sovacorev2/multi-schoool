@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { logoutSuperAdmin } from '@/app/actions/auth'
+import { SuperAdminLogin } from '@/components/super-admin-login'
+import type { SuperAdminSession } from '@/lib/staff'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -21,10 +24,8 @@ export default function SuperAdminSMSPage() {
   const [balance, setBalance] = useState<number>(0)
   const [loadingBalance, setLoadingBalance] = useState(false)
   const [activeTab, setActiveTab] = useState('overview')
-  const [showPassword, setShowPassword] = useState(false)
-  const [password, setPassword] = useState('')
-  const [isAuthenticated, setIsAuthenticated] = useState(false)
-  const [authError, setAuthError] = useState('')
+  const [session, setSession] = useState<SuperAdminSession | null>(null)
+  const isAuthenticated = session !== null
   const [buyingSMS, setBuyingSMS] = useState(false)
   const [smsAmount, setSmsAmount] = useState('')
   const [buyMessage, setBuyMessage] = useState('')
@@ -53,16 +54,6 @@ export default function SuperAdminSMSPage() {
     }
   }
 
-  const handleAuthenticate = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (password === 'shuletech') {
-      setIsAuthenticated(true)
-      setAuthError('')
-    } else {
-      setAuthError('Invalid password')
-    }
-  }
-
   const handleBuySMS = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!smsAmount) return
@@ -77,55 +68,7 @@ export default function SuperAdminSMSPage() {
     }, 5000)
   }
 
-  if (!isAuthenticated) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center p-4">
-        <Card className="w-full max-w-md shadow-lg">
-          <CardHeader className="space-y-1">
-            <CardTitle className="flex items-center gap-2">
-              <MessageSquare className="w-5 h-5 text-blue-600" />
-              SMS Management
-            </CardTitle>
-            <CardDescription>Super Admin Portal</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleAuthenticate} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Password
-                </label>
-                <div className="relative">
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter super admin password"
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-2.5 text-gray-500"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-              {authError && (
-                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4" />
-                  {authError}
-                </div>
-              )}
-              <Button type="submit" className="w-full bg-blue-600 hover:bg-blue-700">
-                Access SMS Management
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-      </div>
-    )
-  }
+  if (!session) return <SuperAdminLogin onLogin={setSession} />
 
   return (
     <div className="min-h-screen bg-gray-50 p-6">
@@ -138,9 +81,9 @@ export default function SuperAdminSMSPage() {
           </div>
           <Button
             variant="outline"
-            onClick={() => {
-              setIsAuthenticated(false)
-              setPassword('')
+            onClick={async () => {
+              await logoutSuperAdmin()
+              setSession(null)
             }}
           >
             Logout

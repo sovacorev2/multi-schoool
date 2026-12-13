@@ -2,8 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { TERMS } from '@/app/admin-portal/_shared/utils'
-import { hashPassword } from '@/lib/server/passwords'
-import { getIdentity, isUuid, logActivity } from '@/lib/server/access'
+import { getIdentity, isUuid, logActivity, superAdminActor } from '@/lib/server/access'
 
 export interface CreatedClass {
   id: string
@@ -15,11 +14,8 @@ export interface CreatedClass {
   created_at: string
 }
 
-// The app's existing default class password. Stored hashed; admins should
-// change it (see Access & Passwords).
-const DEFAULT_CLASS_PASSWORD = 'welcome'
-
-/** Creates a class (with the default password) and its per-term sessions.
+/** Creates a class and its per-term sessions. It has no password, so nobody can
+ * log in to it until the school admin sets one under Access & Passwords.
  * SECURITY: used to run for anyone, in any school. Now the signed-in admin
  * of that school (or the super admin) only. */
 export async function createClass(schoolId: string, name: string, displayOrder: number): Promise<{ success: boolean; error?: string; class?: CreatedClass }> {
@@ -40,7 +36,7 @@ export async function createClass(schoolId: string, name: string, displayOrder: 
 
   const { data, error } = await supabase
     .from('classes')
-    .insert({ name: cleanName, school_id: schoolId, password: await hashPassword(DEFAULT_CLASS_PASSWORD), display_order: displayOrder })
+    .insert({ name: cleanName, school_id: schoolId, password: '', display_order: displayOrder })
     .select('id, name, code, display_order, teacher_name, school_id, created_at')
     .single()
 
@@ -54,6 +50,6 @@ export async function createClass(schoolId: string, name: string, displayOrder: 
   }))
   await supabase.from('sessions').insert(sessionsToInsert)
 
-  await logActivity({ schoolId, classId: data.id, action: 'class_created', details: `Created class ${cleanName}`, actor: id.adminSchoolId === schoolId ? 'School admin' : 'ShuleTech super admin' })
+  await logActivity({ schoolId, classId: data.id, action: 'class_created', details: `Created class ${cleanName}`, actor: id.adminSchoolId === schoolId ? 'School admin' : superAdminActor(id) })
   return { success: true, class: data as CreatedClass }
 }

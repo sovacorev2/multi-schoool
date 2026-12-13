@@ -2,7 +2,7 @@
 
 import { randomUUID } from 'crypto'
 import { createClient } from '@/lib/supabase/server'
-import { getIdentity, isSuperAdmin, isUuid } from '@/lib/server/access'
+import { getIdentity, isSuperAdmin, isUuid, superAdminActor } from '@/lib/server/access'
 
 // Resource Centre uploads (super admin). SECURITY: the browser used to
 // upload to, and delete from, the public "resources" storage bucket with the
@@ -99,7 +99,8 @@ export async function saveResource(input: {
   file_name: string
   file_size_bytes: number
 }): Promise<{ success: boolean; error?: string }> {
-  if (!(await isSuperAdmin())) return { success: false, error: 'Please log in as the super admin again.' }
+  const id = await getIdentity()
+  if (!id.superAdmin) return { success: false, error: 'Please log in as the super admin again.' }
   if (!RESOURCE_TYPES.has(input?.resource_type)) return { success: false, error: 'Choose a resource type' }
   const path = typeof input.path === 'string' ? input.path : ''
   if (!new RegExp(`^${input.resource_type}/[0-9a-f-]{36}(\\.[a-z0-9]{1,8})?$`).test(path)) return { success: false, error: 'Invalid upload' }
@@ -122,7 +123,7 @@ export async function saveResource(input: {
     storage_path: path,
     file_name: fileName,
     file_size_bytes: size,
-    uploaded_by: 'Super Admin',
+    uploaded_by: superAdminActor(id),
   })
   if (error) {
     await supabase.storage.from(BUCKET).remove([path])

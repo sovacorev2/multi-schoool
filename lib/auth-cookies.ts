@@ -21,7 +21,9 @@ export type AuthPayload =
   // any), so PIN-managed schools can apply that teacher's subject limits.
   | { role: 'class'; classId: string; schoolId: string | null; teacherId?: string | null }
   | { role: 'teacher'; teacherId: string; schoolId: string; name: string }
-  | { role: 'super_admin' }
+  // staffId and key are absent for the shared password. The server checks them
+  // against staff_accounts on every request (lib/server/staff.ts).
+  | { role: 'super_admin'; staffId?: string; key?: string }
 
 type Stamped = AuthPayload & { exp: number }
 

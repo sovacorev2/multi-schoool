@@ -1,7 +1,7 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
-import { getIdentity, isUuid, logActivity } from '@/lib/server/access'
+import { getIdentity, isUuid, logActivity, superAdminActor } from '@/lib/server/access'
 
 // Timetable writes (admin portal Timetable page). SECURITY: the page used to
 // write the timetable tables with the public key, so anyone could change or
@@ -106,7 +106,7 @@ export async function timetableWrite(schoolId: string, req: TTRequest): Promise<
     const { data, error } = await supabase.from(req.table).insert(rows).select('*')
     if (error) return fail(error.code === '23505' ? 'That slot or teacher is already taken' : error.message)
     if (req.table === 'timetable_entries' && rows.length > 20) {
-      await logActivity({ schoolId, action: 'timetable_generated', details: `Saved ${rows.length} timetable entries`, actor: id.adminSchoolId === schoolId ? 'School admin' : 'Super Admin' })
+      await logActivity({ schoolId, action: 'timetable_generated', details: `Saved ${rows.length} timetable entries`, actor: id.adminSchoolId === schoolId ? 'School admin' : superAdminActor(id) })
     }
     return { data: data || [], error: null }
   }

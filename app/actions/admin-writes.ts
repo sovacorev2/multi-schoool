@@ -2,7 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { hashPassword } from '@/lib/server/passwords'
-import { getIdentity, isUuid, logActivity } from '@/lib/server/access'
+import { getIdentity, isUuid, logActivity, superAdminActor } from '@/lib/server/access'
 
 // Admin writes to classes and teacher accounts, done server-side with the
 // service-role client (those tables are RLS-locked to the browser).
@@ -38,7 +38,7 @@ async function canManageSchool(schoolId: string | null | undefined): Promise<{ o
   if (!schoolId) return { ok: false, actor: '' }
   const id = await getIdentity()
   if (id.adminSchoolId === schoolId) return { ok: true, actor: 'School admin' }
-  if (id.superAdmin) return { ok: true, actor: 'ShuleTech super admin' }
+  if (id.superAdmin) return { ok: true, actor: superAdminActor(id) }
   return { ok: false, actor: '' }
 }
 

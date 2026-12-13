@@ -384,14 +384,13 @@ export default function AdminPage() {
             <CardHeader>
               <CardTitle>Password Management</CardTitle>
               <CardDescription>
-                Reset passwords for Playgroup to Grade 3 classes. Grade 4-9 use a common password.
+                Reset passwords for Playgroup to Grade 3 classes. Set passwords for any class under Access &amp; Passwords in the Admin Portal.
               </CardDescription>
             </CardHeader>
             <CardContent>
               <div className="space-y-4">
                 <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 text-sm text-blue-800">
-                  <strong>Note:</strong> Grade 4-9 classes use a common password (success123). 
-                  Playgroup to Grade 3 teachers set their own passwords on first login.
+                  <strong>Note:</strong> After a reset, the class cannot be opened with a password until you set a new one.
                 </div>
                 
                 {lowerClassPasswords.length === 0 ? (

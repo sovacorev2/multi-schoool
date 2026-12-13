@@ -29,7 +29,7 @@ import {
   resetClassPassword,
   changeAdminPassword 
 } from "@/app/actions/auth"
-import { schoolConfig, LOWER_GRADE_CLASSES } from "@/lib/school-config"
+import { LOWER_GRADE_CLASSES } from "@/lib/school-config"
 import SchoolLogoUploader from "@/components/admin/SchoolLogoUploader"
 import { useCallback } from "react"
 
@@ -259,7 +259,7 @@ export default function AdminSettingsPage() {
             Teacher Password Management
           </CardTitle>
           <CardDescription>
-            Reset passwords for PP1 to Grade 3 classes. Grade 4-9 use a common password ({schoolConfig.defaultTeacherPassword}).
+            Reset passwords for PP1 to Grade 3 classes. Set passwords for any class under Access &amp; Passwords in the Admin Portal.
           </CardDescription>
         </CardHeader>
         <CardContent>

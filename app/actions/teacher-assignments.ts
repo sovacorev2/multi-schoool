@@ -1,7 +1,7 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
-import { getIdentity, isUuid, logActivity } from '@/lib/server/access'
+import { getIdentity, isUuid, logActivity, superAdminActor } from '@/lib/server/access'
 
 // Teacher-to-class/subject assignments. SECURITY: these decide what each
 // teacher may edit, and used to be browser writes with the public key (a
@@ -14,7 +14,7 @@ const LOGIN_AGAIN = 'Please log in as the school admin again.'
 async function adminActor(schoolId: string): Promise<string | null> {
   const id = await getIdentity()
   if (id.adminSchoolId === schoolId) return 'School admin'
-  if (id.superAdmin) return 'ShuleTech super admin'
+  if (id.superAdmin) return superAdminActor(id)
   return null
 }
 

@@ -20,10 +20,13 @@
 import { cookies } from 'next/headers'
 import { createClient } from '@/lib/supabase/server'
 import { readSignedValue } from '@/lib/auth-cookies'
+import { resolveSuperAdmin, type SuperAdmin } from '@/lib/server/staff'
 
 export interface Identity {
   adminSchoolId: string | null
   superAdmin: boolean
+  /** who the super admin is; null if nobody is logged in as one */
+  staff: SuperAdmin | null
   classLogin: { classId: string; schoolId: string | null; teacherId: string | null } | null
   pinTeacher: { teacherId: string; schoolId: string; name: string } | null
 }
@@ -33,15 +36,21 @@ export async function getIdentity(): Promise<Identity> {
   const admin = readSignedValue(store.get('admin_auth')?.value)
   const cls = readSignedValue(store.get('teacher_auth')?.value)
   const pin = readSignedValue(store.get('teacher_pin_auth')?.value)
-  const sup = readSignedValue(store.get('super_admin_auth')?.value)
+  const staff = await resolveSuperAdmin(readSignedValue(store.get('super_admin_auth')?.value))
   return {
     // A teacher login on this browser outranks an older admin login (least
     // privilege); logging in again as admin clears the teacher login.
     adminSchoolId: admin?.role === 'admin' && !cls && !pin ? admin.schoolId : null,
-    superAdmin: sup?.role === 'super_admin',
+    superAdmin: staff !== null,
+    staff,
     classLogin: cls?.role === 'class' ? { classId: cls.classId, schoolId: cls.schoolId, teacherId: cls.teacherId ?? null } : null,
     pinTeacher: pin?.role === 'teacher' ? { teacherId: pin.teacherId, schoolId: pin.schoolId, name: pin.name } : null,
   }
+}
+
+/** The name recorded for something a super admin did. */
+export function superAdminActor(id: Identity): string {
+  return id.staff?.name ? `${id.staff.name} (ShuleTech)` : 'ShuleTech super admin'
 }
 
 export interface ClassAccess {

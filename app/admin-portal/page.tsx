@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Clock, Lock, Unlock, Calendar, Trash2, GraduationCap, Users, ClipboardList } from 'lucide-react'
 import type { Deadline } from './_shared/types'
+import { ClassPasswordWarning } from '@/components/class-password-warning'
 import { MarksEntryTracker } from './_shared/MarksEntryTracker'
 import { TeacherDeadlineDialog } from './_shared/TeacherDeadlineDialog'
 
@@ -137,6 +138,8 @@ export default function AdminOverviewPage() {
 
   return (
     <div className="space-y-6">
+      {currentSchool && <ClassPasswordWarning schoolId={currentSchool.id} />}
+
       {/* Quick stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <Card>

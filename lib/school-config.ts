@@ -21,9 +21,6 @@ export const schoolConfig = {
   
   // Logo URL (optional - can be uploaded to public folder)
   logoUrl: process.env.NEXT_PUBLIC_SCHOOL_LOGO_URL || '',
-  
-  // Default teacher password for upper classes (Grade 4+)
-  defaultTeacherPassword: process.env.SCHOOL_DEFAULT_PASSWORD || 'welcome',
 }
 
 // Default class structure (PP1, PP2, Grade 1-9)

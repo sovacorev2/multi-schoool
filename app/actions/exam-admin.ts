@@ -1,7 +1,7 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
-import { getIdentity, isUuid, logActivity } from '@/lib/server/access'
+import { getIdentity, isUuid, logActivity, superAdminActor } from '@/lib/server/access'
 
 // Exam sessions, exam types, deadlines and per-subject deadline extensions,
 // managed by the school admin. SECURITY: these used to be browser writes
@@ -16,7 +16,7 @@ async function adminActor(schoolId: string | null | undefined): Promise<string |
   if (!schoolId) return null
   const id = await getIdentity()
   if (id.adminSchoolId === schoolId) return 'School admin'
-  if (id.superAdmin) return 'ShuleTech super admin'
+  if (id.superAdmin) return superAdminActor(id)
   return null
 }
 

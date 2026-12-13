@@ -874,7 +874,7 @@ export default function SetupSchoolPage() {
                     + {Object.values(classStreams).reduce((total, streams) => total + Math.max(0, streams.length - 1), 0)} additional stream classes
                   </p>
                 )}
-                <p className="text-xs text-gray-400">Default class password: welcome</p>
+                <p className="text-xs text-gray-400">Classes start without a password. Set one for each class under Access &amp; Passwords in the Admin Portal.</p>
               </div>
             </div>
           )}

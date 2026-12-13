@@ -12,7 +12,8 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
 import { FolderOpen, Upload, Trash2, FileText, Download } from 'lucide-react'
-import { verifySuperAdminPassword } from '@/app/actions/auth'
+import { SuperAdminLogin } from '@/components/super-admin-login'
+import type { SuperAdminSession } from '@/lib/staff'
 import { openFileUrl } from '@/lib/open-file'
 
 const RESOURCE_TYPES = [
@@ -45,9 +46,8 @@ interface ResourceRow {
 }
 
 export default function SuperAdminResourcesPage() {
-  const [isAuthenticated, setIsAuthenticated] = useState(false)
-  const [password, setPassword] = useState('')
-  const [authError, setAuthError] = useState('')
+  const [session, setSession] = useState<SuperAdminSession | null>(null)
+  const isAuthenticated = session !== null
 
   const [resources, setResources] = useState<ResourceRow[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -71,17 +71,6 @@ export default function SuperAdminResourcesPage() {
   useEffect(() => {
     if (isAuthenticated) loadResources()
   }, [isAuthenticated])
-
-  const handleAuthenticate = async (e: React.FormEvent) => {
-    e.preventDefault()
-    const result = await verifySuperAdminPassword(password)
-    if (result.success) {
-      setIsAuthenticated(true)
-      setAuthError('')
-    } else {
-      setAuthError(result.error || 'Invalid password')
-    }
-  }
 
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -158,31 +147,7 @@ export default function SuperAdminResourcesPage() {
     setResources((prev) => prev.filter((r) => r.id !== id))
   }
 
-  if (!isAuthenticated) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-teal-50 to-emerald-100 flex items-center justify-center p-4">
-        <Card className="w-full max-w-md shadow-lg">
-          <CardHeader className="space-y-1">
-            <CardTitle className="flex items-center gap-2">
-              <FolderOpen className="w-5 h-5 text-teal-600" />
-              Resource Centre
-            </CardTitle>
-            <CardDescription>Super Admin Portal</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleAuthenticate} className="space-y-4">
-              <div>
-                <Label>Password</Label>
-                <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1" autoFocus />
-              </div>
-              {authError && <p className="text-sm text-red-600">{authError}</p>}
-              <Button type="submit" className="w-full">Login</Button>
-            </form>
-          </CardContent>
-        </Card>
-      </div>
-    )
-  }
+  if (!session) return <SuperAdminLogin onLogin={setSession} />
 
   const groupedByType = RESOURCE_TYPES.map((t) => ({ ...t, items: resources.filter((r) => r.resource_type === t.value) }))
 

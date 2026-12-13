@@ -16,7 +16,9 @@ import {
   Plus, Edit2, Save, X, Eye, EyeOff, LogOut, Users, Check,
   CalendarClock, FolderOpen, ExternalLink,
 } from 'lucide-react'
-import { verifySuperAdminPassword, setSchoolAdminPassword, getPaymentHistory } from '@/app/actions/auth'
+import { logoutSuperAdmin, setSchoolAdminPassword, getPaymentHistory } from '@/app/actions/auth'
+import { SuperAdminLogin } from '@/components/super-admin-login'
+import type { SuperAdminSession } from '@/lib/staff'
 
 interface School {
   id: string
@@ -63,11 +65,9 @@ async function saveSchool(schoolId: string, updates: Record<string, unknown>): P
 }
 
 export default function SuperAdminPage() {
-  const [isAuthenticated, setIsAuthenticated] = useState(false)
-  const [password, setPassword] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
-  const [authError, setAuthError] = useState('')
-  
+  const [session, setSession] = useState<SuperAdminSession | null>(null)
+  const isAuthenticated = session !== null
+
   const [schools, setSchools] = useState<School[]>([])
   const [searchTerm, setSearchTerm] = useState('')
   const [isLoading, setIsLoading] = useState(true)
@@ -125,20 +125,6 @@ export default function SuperAdminPage() {
     if (result.success) setSchools(result.schools)
     else alert(result.error)
     setIsLoading(false)
-  }
-
-  async function handleLogin(e: React.FormEvent) {
-    e.preventDefault()
-    // Verified server-side against an env var now - this password used to
-    // be a literal string in this page's own client bundle, readable by
-    // anyone who opened dev tools, no login attempt required.
-    const result = await verifySuperAdminPassword(password)
-    if (result.success) {
-      setIsAuthenticated(true)
-      setAuthError('')
-    } else {
-      setAuthError(result.error || 'Invalid password')
-    }
   }
 
   async function toggleFeature(schoolId: string, feature: keyof School, currentValue: boolean) {
@@ -371,52 +357,7 @@ export default function SuperAdminPage() {
     return count
   }
 
-  // Login Screen
-  if (!isAuthenticated) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 flex items-center justify-center p-4">
-        <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-8">
-          <div className="text-center mb-8">
-            <div className="w-16 h-16 bg-gradient-to-br from-blue-600 to-indigo-700 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg">
-              <Shield className="w-8 h-8 text-white" />
-            </div>
-            <h1 className="text-2xl font-bold text-gray-900">Super Admin</h1>
-            <p className="text-gray-500 mt-1">Shuletech Management Portal</p>
-          </div>
-
-          <form onSubmit={handleLogin} className="space-y-6">
-            <div>
-              <Label htmlFor="password" className="text-gray-700">Admin Password</Label>
-              <div className="relative mt-1">
-                <Input
-                  id="password"
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter admin password"
-                  className="pr-10"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-              {authError && (
-                <p className="text-red-500 text-sm mt-2">{authError}</p>
-              )}
-            </div>
-
-            <Button type="submit" className="w-full bg-gradient-to-r from-blue-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800">
-              Access Dashboard
-            </Button>
-          </form>
-        </div>
-      </div>
-    )
-  }
+  if (!session) return <SuperAdminLogin onLogin={setSession} />
 
   // Main Dashboard
   return (
@@ -431,10 +372,18 @@ export default function SuperAdminPage() {
               </div>
               <div>
                 <h1 className="text-lg font-bold text-gray-900">Shuletech Super Admin</h1>
-                <p className="text-xs text-gray-500">Manage Schools & Features</p>
+                <p className="text-xs text-gray-500">{session.name ? `Logged in as ${session.name}` : 'Logged in with the shared password'}</p>
               </div>
             </div>
             <div className="flex items-center gap-2">
+              {session.isOwner && (
+                <a href="/super-admin/team">
+                  <Button variant="outline" size="sm" className="text-gray-600">
+                    <Users className="w-4 h-4 mr-2" />
+                    Team
+                  </Button>
+                </a>
+              )}
               <a href="/super-admin/resources">
                 <Button
                   variant="outline"
@@ -458,7 +407,7 @@ export default function SuperAdminPage() {
               <Button
                 variant="outline" 
                 size="sm"
-                onClick={() => setIsAuthenticated(false)}
+                onClick={async () => { await logoutSuperAdmin(); setSession(null) }}
                 className="text-gray-600"
               >
                 <LogOut className="w-4 h-4 mr-2" />
