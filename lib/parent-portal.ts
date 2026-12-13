@@ -65,3 +65,18 @@ export function newestFirst<T extends { year: number; term: string; order: numbe
   return [...exams].sort((a, b) =>
     b.year - a.year || termNumber(b.term) - termNumber(a.term) || (b.order ?? 0) - (a.order ?? 0) || b.exam.localeCompare(a.exam))
 }
+
+/** Longest message from the teacher. The database has the same limit. */
+export const NOTE_MAX_LENGTH = 500
+
+/** Tidy text ready to save, '' to remove it, or null if it cannot be saved. */
+export function cleanNote(typed: unknown): string | null {
+  if (typeof typed !== 'string') return null
+  const text = typed.replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+  return [...text].length <= NOTE_MAX_LENGTH ? text : null
+}
+
+/** Has the parent's page been opened since the exam was released? */
+export function openedSince(lastOpenedAt: string | null, releasedAt: string): boolean {
+  return !!lastOpenedAt && new Date(lastOpenedAt).getTime() >= new Date(releasedAt).getTime()
+}

@@ -9,7 +9,7 @@ import { cookies } from 'next/headers'
 import { createClient } from '@/lib/supabase/server'
 import { COOKIE_OPTIONS, createSignedValue, readSignedValue } from '@/lib/auth-cookies'
 import { whatsappNumber } from '@/lib/national-exams'
-import { isLinkToken, linkPath, linkProblem, MAX_WRONG_TRIES, newLinkToken, PHONE_REMEMBERED_SECONDS, type LinkProblem } from '@/lib/parent-portal'
+import { isLinkToken, linkPath, linkProblem, MAX_WRONG_TRIES, newLinkToken, openedSince, PHONE_REMEMBERED_SECONDS, type LinkProblem } from '@/lib/parent-portal'
 
 const one = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? v[0] : v) ?? null
 const CHUNK = 100
@@ -196,14 +196,20 @@ export async function takeTry(link: ParentLink): Promise<'ok' | 'again' | 'block
   return (data || []).length === 1 ? 'ok' : 'again'
 }
 
-/** The page was opened: forget wrong tries when the digits were right, and note the day for the school. */
-export async function noteOpened(link: ParentLink, digitsWereRight = false): Promise<void> {
-  const today = new Date().toISOString()
-  if (!digitsWereRight && link.lastOpenedAt?.slice(0, 10) === today.slice(0, 10)) return
+/**
+ * The page was opened: forget wrong tries when the digits were right, and note
+ * the time for the school. Once an hour is enough, except for the first visit
+ * after a release, which tells the school that this parent needs no reminder.
+ */
+export async function noteOpened(link: ParentLink, lastRelease: string | null, digitsWereRight = false): Promise<void> {
+  const now = new Date()
+  const last = link.lastOpenedAt
+  const recent = !!last && now.getTime() - new Date(last).getTime() < 3600_000
+  if (!digitsWereRight && recent && (!lastRelease || openedSince(last, lastRelease))) return
   const supabase = await createClient()
   const { error } = await supabase
     .from('parent_links')
-    .update({ last_opened_at: today, ...(digitsWereRight ? { wrong_tries: 0 } : {}) })
+    .update({ last_opened_at: now.toISOString(), ...(digitsWereRight ? { wrong_tries: 0 } : {}) })
     .eq('id', link.id).eq('token', link.token)
   if (error) console.error('[parent-portal] could not note the visit:', error.message)
 }

@@ -1,17 +1,15 @@
 import type { LinkProblem } from '@/lib/parent-portal'
-
-const TEXT: Record<LinkProblem | 'blocked', { title: string; body: string }> = {
-  closed: { title: 'This link no longer works', body: 'Please ask the school to send you a new one.' },
-  paused: { title: 'This page is closed for now', body: 'Please contact the school.' },
-  blocked: { title: 'Too many wrong tries', body: 'To keep the results safe, this link has stopped working. Please ask the school to send you a new one.' },
-}
+import { PARENT_TEXT, type Language } from '@/lib/parent-text'
+import { LanguageButton } from '@/components/parent/language-button'
 
 /** Why nothing can be shown. Never says whose page it is. */
-export function ParentMessage({ problem }: { problem: LinkProblem | 'blocked' }) {
+export function ParentMessage({ problem, lang }: { problem: LinkProblem | 'blocked'; lang: Language }) {
+  const text = PARENT_TEXT[lang][problem]
   return (
-    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-3 p-6 text-center">
-      <h1 className="text-xl font-semibold text-gray-900">{TEXT[problem].title}</h1>
-      <p className="text-gray-700">{TEXT[problem].body}</p>
+    <main lang={lang} className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center gap-3 p-6 text-center">
+      <h1 className="text-xl font-semibold text-gray-900">{text.title}</h1>
+      <p className="text-gray-700">{text.body}</p>
+      <LanguageButton lang={lang} />
     </main>
   )
 }

@@ -77,3 +77,27 @@ export function smsResultsMessage(m: ResultsMessage): string {
     `Powered by Shuletech`
   )
 }
+
+export interface Reminder {
+  schoolName: string
+  learnerName: string
+  /** "END TERM EXAM, Term 3 2026" */
+  exam: string
+  link: string
+}
+
+/** Short, because an SMS is paid for by length. */
+export function reminderSms(r: Reminder): string {
+  return `${r.schoolName.toUpperCase()}: ${r.learnerName}'s results for ${r.exam} are ready.\n${r.link}\nOpen with the last 4 digits of this phone number.`
+}
+
+export function reminderWhatsapp(r: Reminder): string {
+  return (
+    `*${r.schoolName.toUpperCase()}*\n\n` +
+    `Dear Parent/Guardian, ${r.learnerName}'s results for ${r.exam} are ready. You have not opened them yet.\n` +
+    `Matokeo ya ${r.learnerName} yako tayari. Bado hujayafungua.\n\n` +
+    `${r.link}\n\n` +
+    `To open, enter the last 4 digits of this phone number.\n` +
+    `Ili kufungua, weka tarakimu 4 za mwisho za nambari hii ya simu.`
+  )
+}

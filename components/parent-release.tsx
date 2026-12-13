@@ -4,11 +4,13 @@
 // the links that go into the results messages once an exam is released.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link2, Smartphone } from 'lucide-react'
+import { Eye, Link2, MessageSquare, Smartphone } from 'lucide-react'
 import {
   getExamRelease, getNationalRelease, setExamsReleased, setNationalReleased, type Release,
 } from '@/app/actions/parent-portal'
 import { ParentLinks } from '@/components/parent-links'
+import { ParentNotes } from '@/components/parent-notes'
+import { ParentVisits } from '@/components/parent-visits'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
@@ -83,10 +85,17 @@ export function useNationalRelease(classId: string, exam: string, year: number):
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 
 /** Release or take back, for one class. Shows nothing where parent pages are off. */
-export function ReleasePanel({ state, title, classId, warning }: { state: ReleaseState; title: string; classId: string; warning?: string | null }) {
+export function ReleasePanel({ state, title, classId, sessionId, warning }: {
+  state: ReleaseState
+  title: string
+  classId: string
+  /** a school exam; KJSEA and KPSEA have no messages or reminders */
+  sessionId?: string
+  warning?: string | null
+}) {
   const { release, error, busy } = state
   const [asking, setAsking] = useState<'release' | 'undo' | null>(null)
-  const [showLinks, setShowLinks] = useState(false)
+  const [showing, setShowing] = useState<'links' | 'notes' | 'visits' | null>(null)
   if (!release?.on) return null
   const released = !!release.releasedAt
 
@@ -114,7 +123,9 @@ export function ReleasePanel({ state, title, classId, warning }: { state: Releas
         </div>
         {release.canRelease && (
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={() => setShowLinks(true)}><Link2 className="mr-1 h-4 w-4" /> Parent links</Button>
+            {sessionId && <Button size="sm" variant="outline" onClick={() => setShowing('notes')}><MessageSquare className="mr-1 h-4 w-4" /> Message to parents</Button>}
+            {sessionId && released && <Button size="sm" variant="outline" onClick={() => setShowing('visits')}><Eye className="mr-1 h-4 w-4" /> Who has opened</Button>}
+            <Button size="sm" variant="outline" onClick={() => setShowing('links')}><Link2 className="mr-1 h-4 w-4" /> Parent links</Button>
             {released
               ? <Button size="sm" variant="outline" disabled={busy} onClick={() => setAsking('undo')}>Take back</Button>
               : <Button size="sm" className="bg-emerald-700 text-white hover:bg-emerald-800" disabled={busy} onClick={() => setAsking('release')}>Release to parents</Button>}
@@ -143,26 +154,47 @@ export function ReleasePanel({ state, title, classId, warning }: { state: Releas
         </DialogContent>
       </Dialog>
 
-      <Dialog open={showLinks} onOpenChange={setShowLinks}>
+      {sessionId && <ParentToolDialog tool={showing === 'links' ? null : showing} title={title} sessionId={sessionId} onClose={() => setShowing(null)} />}
+
+      <Dialog open={showing === 'links'} onOpenChange={(open) => !open && setShowing(null)}>
         <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>Parent links</DialogTitle>
             <DialogDescription>One private link for each child. It stays the same every term.</DialogDescription>
           </DialogHeader>
-          {showLinks && <ParentLinks classId={classId} />}
+          {showing === 'links' && <ParentLinks classId={classId} />}
         </DialogContent>
       </Dialog>
     </section>
   )
 }
 
+/** The message to parents, or who has opened the exam. Also used in Admin Portal > Parents. */
+export function ParentToolDialog({ tool, title, sessionId, onClose }: { tool: 'notes' | 'visits' | null; title: string; sessionId: string; onClose: () => void }) {
+  return (
+    <Dialog open={tool !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{tool === 'visits' ? 'Who has opened the results' : 'Message to parents'}</DialogTitle>
+          <DialogDescription>
+            {tool === 'visits' ? `Parents who have opened their page since you released ${title}.` : `Parents see it above the results of ${title}, once released.`}
+          </DialogDescription>
+        </DialogHeader>
+        {tool === 'notes' && <ParentNotes sessionId={sessionId} />}
+        {tool === 'visits' && <ParentVisits sessionId={sessionId} />}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 /** The panel on the marklist, with a warning when marks are still missing. */
-export function ParentRelease({ release, className, results, subjects, classId }: {
+export function ParentRelease({ release, className, results, subjects, classId, sessionId }: {
   release: ReleaseState
   className: string
   results: { marks: Record<string, number | null>; subjectsWithMarks: number }[]
   subjects: { id: string; name: string }[]
   classId: string
+  sessionId: string
 }) {
   const empty = subjects.filter((s) => results.every((r) => r.marks[s.id] === null || r.marks[s.id] === undefined))
   const short = results.filter((r) => r.subjectsWithMarks < subjects.length - empty.length).length
@@ -170,5 +202,5 @@ export function ParentRelease({ release, className, results, subjects, classId }
     empty.length > 0 && `No marks yet: ${empty.map((s) => s.name).join(', ')}.`,
     short > 0 && `${short} ${short === 1 ? 'learner is' : 'learners are'} missing a mark${empty.length > 0 ? ' in another subject' : ''}.`,
   ].filter(Boolean).join(' ')
-  return <ReleasePanel state={release} title={`this exam for ${className}`} classId={classId} warning={warning} />
+  return <ReleasePanel state={release} title={`this exam for ${className}`} classId={classId} sessionId={sessionId} warning={warning} />
 }

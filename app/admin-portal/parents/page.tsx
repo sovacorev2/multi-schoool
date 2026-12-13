@@ -10,6 +10,7 @@ import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react'
 import { useSchool } from '@/lib/school-context'
 import { getParentsPage, setExamsReleased, setParentPositions, type ParentsPage, type ReleaseExam } from '@/app/actions/parent-portal'
 import { ParentLinks } from '@/components/parent-links'
+import { ParentToolDialog } from '@/components/parent-release'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -43,6 +44,8 @@ export default function ParentsAdminPage() {
   const [linksFor, setLinksFor] = useState('')
   /** waiting for a yes: the exams about to change */
   const [asking, setAsking] = useState<{ key: string; exams: ReleaseExam[]; released: boolean } | null>(null)
+
+  const [tool, setTool] = useState<{ tool: 'notes' | 'visits'; exam: ReleaseExam } | null>(null)
 
   const load = useCallback(async () => {
     if (!schoolId) return
@@ -156,9 +159,13 @@ export default function ParentsAdminPage() {
                             {c.releasedAt && ` · released ${new Date(c.releasedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}${c.releasedBy ? ` by ${c.releasedBy}` : ''}`}
                           </p>
                         </div>
-                        <Button size="sm" variant="outline" disabled={busy} aria-label={`${c.releasedAt ? 'Take back' : 'Release'} ${c.className}`} onClick={() => setAsking({ key: c.sessionId, exams: [c], released: !c.releasedAt })}>
-                          {c.releasedAt ? 'Take back' : 'Release'}
-                        </Button>
+                        <div className="flex flex-wrap gap-2">
+                          <Button size="sm" variant="outline" aria-label={`Message to the parents of ${c.className}`} onClick={() => setTool({ tool: 'notes', exam: c })}>Message</Button>
+                          {c.releasedAt && <Button size="sm" variant="outline" aria-label={`Who has opened ${c.className}`} onClick={() => setTool({ tool: 'visits', exam: c })}>Who has opened</Button>}
+                          <Button size="sm" variant="outline" disabled={busy} aria-label={`${c.releasedAt ? 'Take back' : 'Release'} ${c.className}`} onClick={() => setAsking({ key: c.sessionId, exams: [c], released: !c.releasedAt })}>
+                            {c.releasedAt ? 'Take back' : 'Release'}
+                          </Button>
+                        </div>
                       </div>
                       {confirmBox(c.sessionId)}
                     </li>
@@ -169,6 +176,13 @@ export default function ParentsAdminPage() {
           })}
         </CardContent>
       </Card>
+
+      {tool && (
+        <ParentToolDialog
+          tool={tool.tool} sessionId={tool.exam.sessionId} onClose={() => setTool(null)}
+          title={`${tool.exam.exam}, ${tool.exam.term} ${tool.exam.year} for ${tool.exam.className}`}
+        />
+      )}
 
       <Card>
         <CardHeader><CardTitle>Positions</CardTitle></CardHeader>

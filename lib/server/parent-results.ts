@@ -8,6 +8,7 @@ import { getLevelByTotal, getSubjectLevelPoints, isBandedPositionSchool } from '
 import { rankClass, usesPointsEntry, type ScoreRow } from '@/lib/class-results'
 import { NATIONAL_EXAMS, isNationalExamCode, levelForPoints, summarizeLearner, type NationalExamCode } from '@/lib/national-exams'
 import { newestFirst } from '@/lib/parent-portal'
+import { childProgress, type Progress, type SubjectScore } from '@/lib/parent-progress'
 import type { ParentLink } from '@/lib/server/parent-links'
 import { buildTermHistory, type HistoryExam } from '@/lib/term-history'
 
@@ -22,6 +23,7 @@ export interface ParentExam {
   term: string
   year: number
   order: number | null
+  releasedAt: string
   /** average as a percentage, and the overall level */
   average: number
   level: string
@@ -72,7 +74,7 @@ export async function releasedExams(link: ParentLink): Promise<ParentExam[]> {
     const type = one(s.exam_types as any) as { name: string; display_order: number | null } | null
     exams.push({
       sessionId, classId: s.class_id, className, exam: type?.name || 'Exam', examTypeId: s.exam_type_id, term: s.term, year: s.year,
-      order: type?.display_order ?? null, average: r.average,
+      order: type?.display_order ?? null, releasedAt: s.released_at, average: r.average,
       level: getLevelByTotal(r.total, r.subjectsWithMarks, className, link.school.name)?.level || '-',
     })
   }
@@ -80,9 +82,9 @@ export async function releasedExams(link: ParentLink): Promise<ParentExam[]> {
 }
 
 export interface ExamDetail {
-  subjects: { id: string; name: string }[]
+  subjects: { id: string; name: string; standard_code: string | null }[]
   marks: Record<string, number | null>
-  lines: { name: string; score: number; level: string }[]
+  lines: SubjectScore[]
   total: number
   average: number
   level: string
@@ -96,12 +98,12 @@ export interface ExamDetail {
 export async function examDetail(link: ParentLink, exam: ParentExam): Promise<ExamDetail | null> {
   const supabase = await createClient()
   const [subjects, marks] = await Promise.all([
-    supabase.from('subjects').select('id, name').eq('class_id', exam.classId).order('sort_order').order('name'),
+    supabase.from('subjects').select('id, name, standard_code').eq('class_id', exam.classId).order('sort_order').order('name'),
     fetchAllRows<ScoreRow>((from, to) =>
       supabase.from('marks').select('learner_id, subject_id, score').eq('session_id', exam.sessionId).order('id').range(from, to)),
   ])
   if (subjects.error) throw new Error(subjects.error.message)
-  const list = (subjects.data || []) as { id: string; name: string }[]
+  const list = (subjects.data || []) as ExamDetail['subjects']
   const schoolName = link.school.name
   const ranked = rankClass({
     learners: [...new Set(marks.map((m) => m.learner_id))].map((id) => ({ id })),
@@ -114,7 +116,7 @@ export async function examDetail(link: ParentLink, exam: ParentExam): Promise<Ex
     marks: mine.marks,
     lines: list.flatMap((s) => {
       const score = mine.marks[s.id]
-      return score === null ? [] : [{ name: s.name, score, level: getSubjectLevelPoints(score, exam.className, schoolName)?.level || '-' }]
+      return score === null ? [] : [{ name: s.name, code: s.standard_code, score, level: getSubjectLevelPoints(score, exam.className, schoolName)?.level || '-' }]
     }),
     total: mine.total,
     average: mine.average,
@@ -122,6 +124,43 @@ export async function examDetail(link: ParentLink, exam: ParentExam): Promise<Ex
     position: link.school.positions ? { rank: mine.rank, of: ranked.length } : null,
     overall: link.school.positions ? await gradePosition(link, exam) : null,
   }
+}
+
+/** How this exam compares with the child's exam before it. */
+export async function examProgress(link: ParentLink, exam: ParentExam, detail: ExamDetail, before: ParentExam | null): Promise<Progress> {
+  const now = { average: detail.average, subjects: detail.lines }
+  // Marks out of 4 and marks out of 100 cannot be compared.
+  const points = (e: ParentExam) => usesPointsEntry(link.school.code, e.className)
+  if (!before || points(before) !== points(exam)) return childProgress(now, null)
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('marks').select('score, subjects!inner ( name, standard_code, class_id )')
+    .eq('session_id', before.sessionId).eq('learner_id', link.learner.id).eq('subjects.class_id', before.classId).order('id')
+  if (error) throw new Error(error.message)
+  const subjects = (data || []).flatMap((m): SubjectScore[] => {
+    const s = one(m.subjects as any) as { name: string; standard_code: string | null } | null
+    return !s || m.score === null || Number.isNaN(Number(m.score)) ? [] : [{ name: s.name, code: s.standard_code, score: Number(m.score), level: '' }]
+  })
+  return childProgress(now, { average: before.average, subjects }, points(exam) ? 4 : 100)
+}
+
+export interface ParentNote {
+  body: string
+  from: 'teacher' | 'school'
+}
+
+/** The messages written for this exam: about this child first, then to the class. */
+export async function examNotes(link: ParentLink, exam: ParentExam): Promise<ParentNote[]> {
+  const supabase = await createClient()
+  const [own, cls] = await Promise.all([
+    supabase.from('parent_learner_notes').select('body, signed_as').eq('session_id', exam.sessionId).eq('learner_id', link.learner.id).maybeSingle(),
+    supabase.from('parent_class_notes').select('body, signed_as').eq('session_id', exam.sessionId).maybeSingle(),
+  ])
+  // The results matter more than the message, so a problem here is only noted.
+  // It is also what happens before migration 038 has run.
+  const failed = own.error || cls.error
+  if (failed) console.error('[parent-portal] messages:', failed.message)
+  return [own.data, cls.data].flatMap((n): ParentNote[] => (n ? [{ body: n.body, from: n.signed_as === 'school' ? 'school' : 'teacher' }] : []))
 }
 
 /** Same rule as the results messages, and only once no other class of the grade is still waiting. */

@@ -2466,6 +2466,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
           results={results}
           subjects={subjects}
           classId={currentClass?.id || ''}
+          sessionId={selectedSessionId}
         />
       )}
 

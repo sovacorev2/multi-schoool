@@ -7,6 +7,7 @@ import { cookies } from 'next/headers'
 import { after } from 'next/server'
 import { randomBytes, randomUUID } from 'crypto'
 import { createClient } from '@/lib/supabase/server'
+import { SITE_URL } from '@/lib/site-url'
 import { createSignedValue, stampLoginChange, COOKIE_OPTIONS } from '@/lib/auth-cookies'
 import { getIdentity, isUuid, logActivity, superAdminActor } from '@/lib/server/access'
 import { hashLinkToken, isSharedPasswordOn } from '@/lib/server/staff'
@@ -22,7 +23,6 @@ const LINK_USED = 'This link has expired or was already used. Ask for a new one 
 
 // Never taken from the request: a forged Host header would otherwise put
 // someone else's site in an email that sets a super admin password.
-const SITE = process.env.NODE_ENV === 'production' ? 'https://exams.shuletechsolutions.co.ke' : 'http://localhost:3000'
 
 // A valid hash of nothing in particular. Compared when the address is unknown
 // so the reply takes as long as it does for a real one.
@@ -42,7 +42,7 @@ async function emailLink(person: { id: string; email: string; name: string }, wh
     .select('id')
   if (error || !data?.length) return { success: false, error: 'Could not create the link' }
   // After the #, so the token never reaches server logs.
-  const link = `${SITE}/super-admin/set-password#token=${token}`
+  const link = `${SITE_URL}/super-admin/set-password#token=${token}`
   const intro = why === 'invite'
     ? 'You have been given a ShuleTech super admin login. Set your password to start using it.'
     : 'Use this link to set your ShuleTech super admin password.'

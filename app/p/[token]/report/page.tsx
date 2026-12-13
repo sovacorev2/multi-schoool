@@ -2,6 +2,7 @@ import type { Viewport } from 'next'
 import { redirect } from 'next/navigation'
 import { findLink, phoneIsKnown } from '@/lib/server/parent-links'
 import { examDetail, releasedExams, reportExtras } from '@/lib/server/parent-results'
+import { parentLanguage } from '@/lib/server/parent-language'
 import { linkPath } from '@/lib/parent-portal'
 import { ParentMessage } from '@/components/parent/parent-message'
 import { ParentReportCard } from '@/components/parent/parent-report-card'
@@ -19,7 +20,7 @@ interface Props {
 export default async function ParentReportPage({ params, searchParams }: Props) {
   const { token } = await params
   const found = await findLink(token)
-  if (!found.ok) return <ParentMessage problem={found.problem} />
+  if (!found.ok) return <ParentMessage problem={found.problem} lang={await parentLanguage()} />
   const { link } = found
   if (!link.school.reportCards || !(await phoneIsKnown(token))) redirect(linkPath(token))
 
