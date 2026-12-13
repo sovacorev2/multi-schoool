@@ -38,6 +38,8 @@ export interface NationalResult {
   areas: { name: string; level: string; label: string; points: number }[]
   totalPoints: number
   maxTotal: number
+  /** the most one learning area can score */
+  maxPoints: number
   level: string
 }
 
@@ -85,6 +87,8 @@ export interface ExamDetail {
   subjects: { id: string; name: string; standard_code: string | null }[]
   marks: Record<string, number | null>
   lines: SubjectScore[]
+  /** the most one subject can score: 100, or 4 where the school enters points */
+  outOf: number
   total: number
   average: number
   level: string
@@ -118,6 +122,7 @@ export async function examDetail(link: ParentLink, exam: ParentExam): Promise<Ex
       const score = mine.marks[s.id]
       return score === null ? [] : [{ name: s.name, code: s.standard_code, score, level: getSubjectLevelPoints(score, exam.className, schoolName)?.level || '-' }]
     }),
+    outOf: usesPointsEntry(link.school.code, exam.className) ? 4 : 100,
     total: mine.total,
     average: mine.average,
     level: exam.level,
@@ -141,7 +146,7 @@ export async function examProgress(link: ParentLink, exam: ParentExam, detail: E
     const s = one(m.subjects as any) as { name: string; standard_code: string | null } | null
     return !s || m.score === null || Number.isNaN(Number(m.score)) ? [] : [{ name: s.name, code: s.standard_code, score: Number(m.score), level: '' }]
   })
-  return childProgress(now, { average: before.average, subjects }, points(exam) ? 4 : 100)
+  return childProgress(now, { average: before.average, subjects }, detail.outOf)
 }
 
 export interface ParentNote {
@@ -208,7 +213,7 @@ export async function nationalResults(link: ParentLink): Promise<NationalResult[
         const level = levelForPoints(exam, points[a.code])
         return level ? [{ name: a.name, level: level.level, label: level.label, points: level.points }] : []
       }),
-      totalPoints: sum.totalPoints, maxTotal: sum.maxTotal, level: sum.overallLevel?.level ?? '-',
+      totalPoints: sum.totalPoints, maxTotal: sum.maxTotal, maxPoints: NATIONAL_EXAMS[exam].maxPoints, level: sum.overallLevel?.level ?? '-',
     })
   }
   return out.sort((a, b) => b.year - a.year)

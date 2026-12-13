@@ -1,8 +1,12 @@
+import { Fragment } from 'react'
 import Link from 'next/link'
+import { Award, ChevronRight, FileText, HeartHandshake, MessageSquareText, Star, TrendingDown, TrendingUp, type LucideIcon } from 'lucide-react'
 import { linkPath } from '@/lib/parent-portal'
-import type { Progress } from '@/lib/parent-progress'
+import type { Progress, SubjectScore } from '@/lib/parent-progress'
 import { PARENT_TEXT, type Language, type ParentText } from '@/lib/parent-text'
+import { headerColors, initials } from '@/lib/parent-visuals'
 import { LanguageButton } from '@/components/parent/language-button'
+import { AverageTrend, LevelChip, LevelSummary, MarkBar, ScoreRing } from '@/components/parent/visuals'
 import type { ParentLink } from '@/lib/server/parent-links'
 import type { ExamDetail, NationalResult, ParentExam, ParentNote } from '@/lib/server/parent-results'
 
@@ -27,19 +31,31 @@ export function ParentResults({ lang, link, exams, exam, detail, before, progres
   const t = PARENT_TEXT[lang]
   const { learner, school } = link
   const page = linkPath(link.token)
+  const header = headerColors(school.color)
   const showChange = !!progress && Object.keys(progress.bySubject).length > 0
   return (
     <div lang={lang} className="min-h-screen bg-gray-50 pb-10 text-gray-900">
-      <header className="border-b-4 bg-white" style={{ borderColor: school.color || '#0f766e' }}>
-        <div className="mx-auto flex max-w-2xl items-center gap-3 p-4">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {school.logoUrl && <img src={school.logoUrl} alt="" className="h-12 w-12 shrink-0 object-contain" />}
-          <div className="min-w-0 flex-1">
-            <p className="text-sm text-gray-600">{school.name}</p>
-            <h1 className="text-xl font-semibold leading-tight">{learner.name}</h1>
-            <p className="text-sm text-gray-600">{learner.className}</p>
+      <header className="border-b" style={{ backgroundColor: header.background, color: header.text }}>
+        <div className="mx-auto max-w-2xl space-y-4 px-4 pb-6 pt-4">
+          <div className="flex items-center gap-3">
+            {school.logoUrl && (
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-white p-1">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={school.logoUrl} alt="" className="max-h-full max-w-full object-contain" />
+              </span>
+            )}
+            <p className="min-w-0 flex-1 break-words font-medium leading-tight">{school.name}</p>
+            <LanguageButton lang={lang} />
           </div>
-          <LanguageButton lang={lang} />
+          <div className="flex items-center gap-4">
+            <span aria-hidden="true" className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-white text-2xl font-bold text-gray-900">
+              {initials(learner.name)}
+            </span>
+            <div className="min-w-0">
+              <h1 className="break-words text-2xl font-bold leading-tight">{learner.name}</h1>
+              <p>{learner.className}</p>
+            </div>
+          </div>
         </div>
       </header>
 
@@ -49,29 +65,46 @@ export function ParentResults({ lang, link, exams, exam, detail, before, progres
         )}
 
         {notes.map((n, i) => (
-          <section key={i} className="rounded-lg border border-teal-700 bg-teal-50 p-4">
-            <h2 className="text-sm font-semibold text-teal-900">{n.from === 'teacher' ? t.fromTeacher : t.fromSchool}</h2>
-            <p className="mt-1 whitespace-pre-line break-words">{n.body}</p>
+          <section key={i} className="flex gap-3 rounded-xl border border-teal-700 bg-teal-50 p-4">
+            <MessageSquareText className="h-6 w-6 shrink-0 text-teal-800" aria-hidden="true" />
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-teal-900">{n.from === 'teacher' ? t.fromTeacher : t.fromSchool}</h2>
+              <p className="mt-1 whitespace-pre-line break-words">{n.body}</p>
+            </div>
           </section>
         ))}
 
-        {exam && progress && <HowTheyAreDoing t={t} progress={progress} before={before} />}
-
         {exam && detail && (
-          <section aria-labelledby="exam-title" className="overflow-hidden rounded-lg border bg-white">
-            <div className="space-y-3 p-4">
-              <div>
-                <h2 id="exam-title" className="text-lg font-semibold">{exam.exam}</h2>
-                <p className="text-sm text-gray-600">{t.term(exam.term)} {exam.year}, {exam.className}</p>
-              </div>
-              <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <Fact label={t.average} value={`${detail.average.toFixed(1)}%`} />
-                <Fact label={t.level} value={detail.level} />
+          <section aria-labelledby="exam-title" className="space-y-5 rounded-xl border bg-white p-4">
+            <div>
+              <h2 id="exam-title" className="text-lg font-semibold">{exam.exam}</h2>
+              <p className="text-sm text-gray-600">{t.term(exam.term)} {exam.year}, {exam.className}</p>
+            </div>
+            <div className="flex items-center gap-5">
+              <ScoreRing average={detail.average} level={detail.level} label={t.average} />
+              <dl className="min-w-0 flex-1 space-y-3">
+                <LevelFact label={t.level} level={detail.level} />
                 {detail.position && <Fact label={t.positionInClass} value={t.of(detail.position.rank, detail.position.of)} />}
                 {detail.overall && <Fact label={t.positionIn(detail.overall.gradeName)} value={t.of(detail.overall.rank, detail.overall.of)} />}
               </dl>
             </div>
-            <table className="w-full border-t text-left">
+            <LevelSummary t={t} levels={detail.lines.map((l) => l.level)} />
+          </section>
+        )}
+
+        {exam && progress && <HowTheyAreDoing t={t} progress={progress} before={before} />}
+
+        {exam && (
+          <AverageTrend
+            t={t} exams={exams} chosenId={exam.sessionId} nameOf={(e) => examName(t, e)}
+            hrefFor={(e) => `${page}?exam=${e.sessionId}`}
+          />
+        )}
+
+        {exam && detail && (
+          <section aria-label={t.marks} className="overflow-hidden rounded-xl border bg-white">
+            {showChange && <p className="px-4 py-3 text-sm text-gray-600">{t.barHint}</p>}
+            <table className="w-full text-left">
               <thead className="bg-gray-100 text-sm text-gray-700">
                 <tr>
                   <th scope="col" className="px-4 py-2 font-medium">{t.subject}</th>
@@ -82,12 +115,19 @@ export function ParentResults({ lang, link, exams, exam, detail, before, progres
               </thead>
               <tbody>
                 {detail.lines.map((l) => (
-                  <tr key={l.name} className="border-t">
-                    <td className="px-4 py-2.5">{l.name}</td>
-                    <td className="px-2 py-2.5 text-right tabular-nums">{marksText(l.score)}</td>
-                    {showChange && <td className="px-2 py-2.5 text-right"><ChangeMark t={t} diff={progress!.bySubject[l.name]} /></td>}
-                    <td className="px-4 py-2.5 text-right font-medium">{l.level}</td>
-                  </tr>
+                  <Fragment key={l.name}>
+                    <tr className="border-t">
+                      <td className="px-4 pt-3">{l.name}</td>
+                      <td className="px-2 pt-3 text-right font-semibold tabular-nums">{marksText(l.score)}</td>
+                      {showChange && <td className="px-2 pt-3 text-right"><ChangeMark t={t} diff={progress!.bySubject[l.name]} /></td>}
+                      <td className="px-4 pt-3 text-right"><LevelChip level={l.level} /></td>
+                    </tr>
+                    <tr aria-hidden="true">
+                      <td colSpan={showChange ? 4 : 3} className="px-4 pb-3 pt-1.5">
+                        <MarkBar score={l.score} most={detail.outOf} level={l.level} earlier={earlierScore(progress, l)} />
+                      </td>
+                    </tr>
+                  </Fragment>
                 ))}
               </tbody>
               <tfoot>
@@ -101,8 +141,8 @@ export function ParentResults({ lang, link, exams, exam, detail, before, progres
             </table>
             {school.reportCards && (
               <div className="border-t p-4">
-                <Link href={`${page}/report?exam=${exam.sessionId}`} prefetch={false} className="flex h-12 items-center justify-center rounded-lg bg-teal-700 font-medium text-white hover:bg-teal-800">
-                  {t.reportCard}
+                <Link href={`${page}/report?exam=${exam.sessionId}`} prefetch={false} className="flex h-12 items-center justify-center gap-2 rounded-lg bg-teal-700 font-medium text-white hover:bg-teal-800">
+                  <FileText className="h-5 w-5" aria-hidden="true" /> {t.reportCard}
                 </Link>
               </div>
             )}
@@ -110,7 +150,7 @@ export function ParentResults({ lang, link, exams, exam, detail, before, progres
         )}
 
         {exam && exams.length > 1 && (
-          <section aria-labelledby="progress-title" className="rounded-lg border bg-white p-4">
+          <section aria-labelledby="progress-title" className="rounded-xl border bg-white p-4">
             <h2 id="progress-title" className="font-semibold">{t.allExams}</h2>
             <p className="mb-3 text-sm text-gray-600">{t.allExamsHint}</p>
             <ul className="space-y-1">
@@ -120,15 +160,12 @@ export function ParentResults({ lang, link, exams, exam, detail, before, progres
                   <li key={e.sessionId}>
                     <Link
                       href={`${page}?exam=${e.sessionId}`} prefetch={false} aria-current={chosen ? 'true' : undefined}
-                      className={`block rounded-md p-2 ${chosen ? 'bg-teal-50 ring-1 ring-teal-700' : 'hover:bg-gray-100'}`}
+                      className={`flex min-h-12 items-center gap-2 rounded-md p-2 text-sm ${chosen ? 'bg-teal-50 ring-1 ring-teal-700' : 'hover:bg-gray-100'}`}
                     >
-                      <span className="flex items-baseline justify-between gap-3 text-sm">
-                        <span className={chosen ? 'font-semibold' : ''}>{examName(t, e)}</span>
-                        <span className="shrink-0 font-medium tabular-nums">{e.average.toFixed(1)}% {e.level}</span>
-                      </span>
-                      <span className="mt-1.5 block h-2 rounded-full bg-gray-200" aria-hidden="true">
-                        <span className="block h-2 rounded-full bg-teal-700" style={{ width: `${Math.min(100, e.average)}%` }} />
-                      </span>
+                      <span className={`min-w-0 flex-1 ${chosen ? 'font-semibold' : ''}`}>{examName(t, e)}</span>
+                      <span className="shrink-0 font-medium tabular-nums">{e.average.toFixed(1)}%</span>
+                      <LevelChip level={e.level} />
+                      <ChevronRight className="h-4 w-4 shrink-0 text-gray-500" aria-hidden="true" />
                     </Link>
                   </li>
                 )
@@ -138,8 +175,8 @@ export function ParentResults({ lang, link, exams, exam, detail, before, progres
         )}
 
         {national.map((n) => (
-          <section key={n.exam + n.year} aria-label={`${n.exam} ${n.year}`} className="overflow-hidden rounded-lg border bg-white">
-            <div className="space-y-3 p-4">
+          <section key={n.exam + n.year} aria-label={`${n.exam} ${n.year}`} className="overflow-hidden rounded-xl border bg-white">
+            <div className="space-y-5 p-4">
               <div>
                 <h2 className="text-lg font-semibold">{n.exam} {n.year}</h2>
                 <p className="text-sm text-gray-600">{n.title}</p>
@@ -147,8 +184,9 @@ export function ParentResults({ lang, link, exams, exam, detail, before, progres
               </div>
               <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <Fact label={t.totalPoints} value={t.of(n.totalPoints, n.maxTotal)} />
-                <Fact label={t.overallLevel} value={n.level} />
+                <LevelFact label={t.overallLevel} level={n.level} />
               </dl>
+              <LevelSummary t={t} levels={n.areas.map((a) => a.level)} />
             </div>
             <table className="w-full border-t text-left">
               <thead className="bg-gray-100 text-sm text-gray-700">
@@ -160,11 +198,16 @@ export function ParentResults({ lang, link, exams, exam, detail, before, progres
               </thead>
               <tbody>
                 {n.areas.map((a) => (
-                  <tr key={a.name} className="border-t">
-                    <td className="px-4 py-2.5">{a.name}</td>
-                    <td className="px-2 py-2.5 text-right tabular-nums">{a.points}</td>
-                    <td className="px-4 py-2.5 text-right font-medium">{a.level}</td>
-                  </tr>
+                  <Fragment key={a.name}>
+                    <tr className="border-t">
+                      <td className="px-4 pt-3">{a.name}</td>
+                      <td className="px-2 pt-3 text-right font-semibold tabular-nums">{a.points}</td>
+                      <td className="px-4 pt-3 text-right"><LevelChip level={a.level} /></td>
+                    </tr>
+                    <tr aria-hidden="true">
+                      <td colSpan={3} className="px-4 pb-3 pt-1.5"><MarkBar score={a.points} most={n.maxPoints} level={a.level} /></td>
+                    </tr>
+                  </Fragment>
                 ))}
               </tbody>
             </table>
@@ -174,7 +217,9 @@ export function ParentResults({ lang, link, exams, exam, detail, before, progres
         {(exam || national.length > 0) && (
           <section className="text-sm text-gray-600">
             <h2 className="font-medium text-gray-800">{t.levelsMean}</h2>
-            <ul className="mt-1">{Object.entries(t.levels).map(([code, text]) => <li key={code}>{code}: {text}</li>)}</ul>
+            <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+              {Object.entries(t.levels).map(([code, text]) => <li key={code} className="flex items-center gap-2"><LevelChip level={code} /> {text}</li>)}
+            </ul>
           </section>
         )}
 
@@ -187,40 +232,61 @@ export function ParentResults({ lang, link, exams, exam, detail, before, progres
   )
 }
 
+const GOOD = 'bg-emerald-100 text-emerald-900'
+const CARE = 'bg-amber-100 text-amber-900'
+
 /** A short reading of the marks, for a parent who will not study the table. */
 function HowTheyAreDoing({ t, progress, before }: { t: ParentText; progress: Progress; before: ParentExam | null }) {
   const { average } = progress
   const size = average === null ? '' : marksText(Math.abs(average))
   const since = before ? examName(t, before) : ''
   const scores = (list: Progress['strongest']) => list.map((s) => `${s.name} (${marksText(s.score)})`).join(', ')
-  const lines: [string, string][] = []
-  if (progress.strongest.length > 0) lines.push([t.strongest, scores(progress.strongest)])
-  if (progress.improved) lines.push([t.improved, `${progress.improved.name} (+${marksText(progress.improved.diff)})`])
-  if (progress.dropped) lines.push([t.dropped, `${progress.dropped.name} (-${marksText(Math.abs(progress.dropped.diff))})`])
-  if (progress.support.length > 0) lines.push([t.support, scores(progress.support)])
+  const lines: [string, string, LucideIcon, string][] = []
+  if (progress.strongest.length > 0) lines.push([t.strongest, scores(progress.strongest), Star, GOOD])
+  if (progress.improved) lines.push([t.improved, `${progress.improved.name} (+${marksText(progress.improved.diff)})`, TrendingUp, GOOD])
+  if (progress.dropped) lines.push([t.dropped, `${progress.dropped.name} (-${marksText(Math.abs(progress.dropped.diff))})`, TrendingDown, CARE])
+  if (progress.support.length > 0) lines.push([t.support, scores(progress.support), HeartHandshake, CARE])
   if (average === null && lines.length === 0 && !progress.allMeeting) return null
   return (
-    <section aria-labelledby="doing-title" className="rounded-lg border bg-white p-4">
+    <section aria-labelledby="doing-title" className="rounded-xl border bg-white p-4">
       <h2 id="doing-title" className="text-lg font-semibold">{t.progress}</h2>
       {average !== null && (
-        <p className={`mt-1 font-medium ${average > 0 ? 'text-emerald-800' : average < 0 ? 'text-amber-900' : 'text-gray-800'}`}>
-          {average > 0 ? t.averageUp(size, since) : average < 0 ? t.averageDown(size, since) : t.averageSame(since)}
+        <p className={`mt-2 flex items-center gap-3 rounded-lg p-3 font-medium ${average > 0 ? GOOD : average < 0 ? CARE : 'bg-gray-100'}`}>
+          {average !== 0 && (average > 0 ? <TrendingUp className="h-7 w-7 shrink-0" aria-hidden="true" /> : <TrendingDown className="h-7 w-7 shrink-0" aria-hidden="true" />)}
+          <span>{average > 0 ? t.averageUp(size, since) : average < 0 ? t.averageDown(size, since) : t.averageSame(since)}</span>
         </p>
       )}
-      {progress.sharedSubjects !== null && <p className="text-sm text-gray-600">{t.shared(progress.sharedSubjects)}</p>}
-      {progress.allMeeting && <p className="mt-1">{t.allMeeting}</p>}
+      {progress.sharedSubjects !== null && <p className="mt-1 text-sm text-gray-600">{t.shared(progress.sharedSubjects)}</p>}
+      {progress.allMeeting && <p className="mt-3 flex items-center gap-3"><IconBadge icon={Award} color={GOOD} /> {t.allMeeting}</p>}
       {lines.length > 0 && (
-        <dl className="mt-3 space-y-2">
-          {lines.map(([label, value]) => (
-            <div key={label} className="flex flex-wrap justify-between gap-x-4 border-t pt-2">
-              <dt className="text-gray-600">{label}</dt>
-              <dd className="font-semibold">{value}</dd>
+        <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+          {lines.map(([label, value, icon, color]) => (
+            <div key={label} className="flex items-center gap-3">
+              <IconBadge icon={icon} color={color} />
+              <div className="min-w-0">
+                <dt className="text-sm text-gray-600">{label}</dt>
+                <dd className="break-words font-semibold">{value}</dd>
+              </div>
             </div>
           ))}
         </dl>
       )}
     </section>
   )
+}
+
+function IconBadge({ icon: Icon, color }: { icon: LucideIcon; color: string }) {
+  return (
+    <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${color}`}>
+      <Icon className="h-5 w-5" aria-hidden="true" />
+    </span>
+  )
+}
+
+/** The mark in the exam before, when the subject was sat in both. */
+function earlierScore(progress: Progress | null, line: SubjectScore): number | undefined {
+  const diff = progress?.bySubject[line.name]
+  return diff === undefined ? undefined : line.score - diff
 }
 
 function ChangeMark({ t, diff }: { t: ParentText; diff: number | undefined }) {
@@ -234,6 +300,15 @@ function ChangeMark({ t, diff }: { t: ParentText; diff: number | undefined }) {
       <span aria-hidden="true">{mark}</span>
       <span className="sr-only">{words}</span>
     </span>
+  )
+}
+
+function LevelFact({ label, level }: { label: string; level: string }) {
+  return (
+    <div>
+      <dt className="text-sm text-gray-600">{label}</dt>
+      <dd className="mt-0.5"><LevelChip level={level} /></dd>
+    </div>
   )
 }
 
