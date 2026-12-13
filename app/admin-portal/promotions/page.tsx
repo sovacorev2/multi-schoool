@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSchool } from '@/lib/school-context'
 import { sortClassesByLevel } from '@/lib/class-sort-utils'
 import { suggestNextClass, COMPLETED } from '@/lib/promotion'
+import { promotionYear } from '@/lib/school-year'
 import {
   getPromotionData,
   runPromotion,
@@ -14,6 +15,7 @@ import {
   type PromotionClass,
   type PromotionMove,
 } from '@/app/actions/promotion'
+import { StartSchoolYear } from '@/components/start-school-year'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -24,8 +26,9 @@ const STAY = 'STAY'
 
 export default function PromotionsPage() {
   const { currentSchool } = useSchool()
-  const thisYear = new Date().getFullYear()
-  const [year, setYear] = useState(thisYear)
+  const [year, setYear] = useState(() => promotionYear())
+  const [placed, setPlaced] = useState(0)
+  const [refreshKey, setRefreshKey] = useState(0)
   const [classes, setClasses] = useState<PromotionClass[]>([])
   const [batches, setBatches] = useState<PromotionBatch[]>([])
   const [dest, setDest] = useState<Record<string, string>>({})
@@ -49,13 +52,20 @@ export default function PromotionsPage() {
     const sorted = sortClassesByLevel(res.classes) as PromotionClass[]
     const names = sorted.map((c) => c.name)
     const byName = new Map(sorted.map((c) => [c.name, c.id]))
+    // After a run, whoever is still listed was kept back on purpose: do not
+    // suggest moving them.
+    const alreadyRun = res.batches.some((b) => b.academic_year === res.year && !b.undone_at)
     const defaults: Record<string, string> = {}
     for (const c of sorted) {
+      if (alreadyRun) { defaults[c.id] = STAY; continue }
       const s = suggestNextClass(c.name, names)
       defaults[c.id] = s === COMPLETED ? COMPLETED : s ? byName.get(s) || STAY : STAY
     }
     setClasses(sorted)
     setBatches(res.batches)
+    setYear(res.year)
+    setPlaced(res.alreadyPlaced)
+    setRefreshKey((k) => k + 1)
     setDest(defaults)
     setRepeaters(new Set())
     setError(null)
@@ -64,9 +74,10 @@ export default function PromotionsPage() {
 
   useEffect(() => { load() }, [load])
 
+  const hasRun = batches.some((b) => b.academic_year === year && !b.undone_at)
   const needsChoice = useMemo(
-    () => classes.filter((c) => c.learners.length > 0 && dest[c.id] === STAY && suggestNextClass(c.name, classes.map((k) => k.name)) === null),
-    [classes, dest],
+    () => hasRun ? [] : classes.filter((c) => c.learners.length > 0 && dest[c.id] === STAY && suggestNextClass(c.name, classes.map((k) => k.name)) === null),
+    [classes, dest, hasRun],
   )
 
   const plan = useMemo(() => {
@@ -124,6 +135,7 @@ export default function PromotionsPage() {
 
   return (
     <div className="space-y-6">
+      {currentSchool?.id && <StartSchoolYear schoolId={currentSchool.id} refreshKey={refreshKey} />}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><ArrowUpCircle className="w-5 h-5" /> End-of-year promotion</CardTitle>
@@ -137,13 +149,14 @@ export default function PromotionsPage() {
           {error && <Alert variant="destructive"><AlertCircle className="h-4 w-4" /><AlertDescription>{error}</AlertDescription></Alert>}
           {notice && <Alert><CheckCircle2 className="h-4 w-4" /><AlertDescription>{notice}</AlertDescription></Alert>}
 
-          <div className="flex items-center gap-3 text-sm">
-            <label htmlFor="promo-year" className="font-medium">Academic year ending</label>
-            <select id="promo-year" className="border rounded px-2 py-1 bg-background" value={year} onChange={(e) => setYear(Number(e.target.value))}>
-              <option value={thisYear}>{thisYear}</option>
-              <option value={thisYear - 1}>{thisYear - 1}</option>
-            </select>
-          </div>
+          <p className="text-sm">
+            <span className="font-medium">Academic year ending: {year}.</span> Promoted learners are in their new class from {year + 1}.
+          </p>
+          {placed > 0 && (
+            <p className="text-sm text-muted-foreground">
+              {placed} learners are already in their {year + 1} class and are not listed.{hasRun && ' The learners below were kept in their class. To change the whole run, use Undo.'}
+            </p>
+          )}
 
           {needsChoice.length > 0 && (
             <Alert>

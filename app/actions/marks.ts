@@ -2,6 +2,8 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { canEditSubject, getClassAccess, isUuid, logActivity } from '@/lib/server/access'
+import { currentSchoolYear } from '@/lib/server/school-year'
+import { yearNotStartedMessage } from '@/lib/school-year'
 import { clientIp, consumeQuota } from '@/lib/server/rate-limit'
 
 // Marks entry and exam sessions, written on the server.
@@ -177,6 +179,10 @@ export async function createExamSession(
   if (!access) return { success: false, error: 'Your login has expired. Please log in again.' }
   if (!access.schoolActive) return { success: false, error: 'This school account is locked.' }
 
+  const schoolYear = await currentSchoolYear(access.schoolId)
+  if (schoolYear === null) return { success: false, error: 'Could not check the school year. Please try again.' }
+  if (year > schoolYear) return { success: false, error: yearNotStartedMessage(year) }
+
   const supabase = await createClient()
   const { data: examType } = await supabase.from('exam_types').select('id, name, school_id').eq('id', examTypeId).maybeSingle()
   if (!examType || (examType.school_id && examType.school_id !== access.schoolId)) {
@@ -249,7 +255,7 @@ export async function ensureExamSession(
   examTypeId: string,
   term: string,
   year: number,
-): Promise<{ success: boolean; error?: string; session?: any; created?: boolean }> {
+): Promise<{ success: boolean; error?: string; session?: any; created?: boolean; yearNotStarted?: boolean }> {
   if (!isUuid(classId) || !isUuid(examTypeId)) return { success: false, error: 'Choose a class and exam type' }
   if (!TERMS.has(term)) return { success: false, error: 'Choose a term' }
   const thisYear = new Date().getFullYear()
@@ -278,6 +284,10 @@ export async function ensureExamSession(
   if (examType.school_id && examType.school_id !== cls.school_id) return { success: false, error: 'Exam type not found' }
   const allowed = examType.allowed_class_ids
   if (Array.isArray(allowed) && allowed.length > 0 && !allowed.includes(classId)) return { success: false, error: 'This exam is not set for that class' }
+
+  const schoolYear = await currentSchoolYear(cls.school_id)
+  if (schoolYear === null) return { success: false, error: 'Could not check the school year. Please try again.' }
+  if (year > schoolYear) return { success: false, yearNotStarted: true, error: yearNotStartedMessage(year) }
 
   const { data, error } = await supabase
     .from('sessions')

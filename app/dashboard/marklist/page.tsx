@@ -17,6 +17,7 @@ import { cachedFetch, cacheInvalidatePrefix, TTL } from '@/lib/query-cache'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { fetchGradeRanking } from '@/lib/grade-ranking'
 import { buildTermHistory } from '@/lib/term-history'
+import { yearOptions } from '@/lib/school-year'
 import { Button } from '@/components/ui/button'
 import {
   Select,
@@ -2423,8 +2424,7 @@ const bottomPerformers = [...results].sort((a, b) => a.total - b.total).slice(0,
                     <SelectValue placeholder="Select year" />
                   </SelectTrigger>
                   <SelectContent>
-                    {Array.from(new Set(sessions.map(s => s.year)))
-                      .sort((a, b) => b - a)
+                    {yearOptions(sessions, selectedYear)
                       .map((year) => (
                         <SelectItem key={year} value={year.toString()} className="text-sm">
                           {year}

@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { getIdentity, isUuid, logActivity } from '@/lib/server/access'
+import { alreadyPlaced, promotionYear } from '@/lib/school-year'
 
 // End-of-year promotion (admin portal > Promotions). School admin or super
 // admin only. The move itself runs in the database function
@@ -35,7 +36,7 @@ export interface PromotionBatch {
 }
 
 export async function getPromotionData(schoolId: string): Promise<
-  { ok: true; classes: PromotionClass[]; batches: PromotionBatch[] } | { ok: false; error: string }
+  { ok: true; year: number; alreadyPlaced: number; classes: PromotionClass[]; batches: PromotionBatch[] } | { ok: false; error: string }
 > {
   if (!(await adminActor(schoolId))) return { ok: false, error: 'Please log in as the school admin again.' }
   const supabase = await createClient()
@@ -48,12 +49,12 @@ export async function getPromotionData(schoolId: string): Promise<
   const classIds = (classes || []).map((c) => c.id as string)
 
   // Paged: a big school has more than the API's 1000-row default.
-  const learners: { id: string; name: string; admission_number: string | null; class_id: string }[] = []
+  const learners: { id: string; name: string; admission_number: string | null; class_id: string; class_since_year: number | null }[] = []
   if (classIds.length > 0) {
     for (let from = 0; ; from += 1000) {
       const { data, error } = await supabase
         .from('learners')
-        .select('id, name, admission_number, class_id')
+        .select('id, name, admission_number, class_id, class_since_year')
         .in('class_id', classIds)
         .eq('status', 'active')
         .order('id')
@@ -75,14 +76,20 @@ export async function getPromotionData(schoolId: string): Promise<
     .limit(10)
   if (bErr) return { ok: false, error: 'Database update 028 has not been run yet.' }
 
+  // Learners who already have a class for next year are not offered again.
+  const year = promotionYear()
+  let placed = 0
   const byClass = new Map<string, PromotionClass['learners']>()
   for (const l of learners) {
+    if (alreadyPlaced(l, year)) { placed++; continue }
     const list = byClass.get(l.class_id) || []
     list.push({ id: l.id, name: l.name, admission_number: l.admission_number })
     byClass.set(l.class_id, list)
   }
   return {
     ok: true,
+    year,
+    alreadyPlaced: placed,
     classes: (classes || []).map((c) => ({
       id: c.id as string,
       name: c.name as string,
@@ -106,9 +113,9 @@ export async function runPromotion(
 ): Promise<{ success: boolean; error?: string; moved?: number; completed?: number }> {
   const actor = await adminActor(schoolId)
   if (!actor) return { success: false, error: 'Please log in as the school admin again.' }
-  const thisYear = new Date().getFullYear()
-  if (!Number.isInteger(academicYear) || academicYear < thisYear - 1 || academicYear > thisYear) {
-    return { success: false, error: 'Choose this year or last year' }
+  const closingYear = promotionYear()
+  if (academicYear !== closingYear) {
+    return { success: false, error: `Learners can only be promoted at the end of ${closingYear} now. Refresh the page and try again.` }
   }
   if (!Array.isArray(moves) || moves.length === 0) return { success: false, error: 'No learners selected to move' }
   if (moves.length > 5000) return { success: false, error: 'Too many learners in one run' }
@@ -117,7 +124,19 @@ export async function runPromotion(
     if (m.toStatus === 'active' ? !isUuid(m.toClassId) : m.toStatus !== 'completed') return { success: false, error: 'Invalid destination' }
   }
 
+  // Never move a learner up twice for the same year.
   const supabase = await createClient()
+  for (let i = 0; i < moves.length; i += 150) {
+    const { data: rows, error: checkError } = await supabase
+      .from('learners')
+      .select('id, class_since_year')
+      .in('id', moves.slice(i, i + 150).map((m) => m.learnerId))
+    if (checkError) return { success: false, error: 'Could not check the learners. Nothing was changed.' }
+    if ((rows || []).some((l) => alreadyPlaced(l, academicYear))) {
+      return { success: false, error: `Nothing was changed: some of these learners are already in their ${academicYear + 1} class. Refresh the page.` }
+    }
+  }
+
   const { data, error } = await supabase.rpc('promote_learners', {
     p_school_id: schoolId,
     p_academic_year: academicYear,
