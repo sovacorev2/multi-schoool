@@ -76,12 +76,8 @@ export function cleanNote(typed: unknown): string | null {
   return [...text].length <= NOTE_MAX_LENGTH ? text : null
 }
 
-/** The first word of a name. */
-export const firstName = (name: string) => name.trim().split(/\s+/)[0]
-
-/** Under the icon on the parent's phone. It names the child, because brothers and sisters are separate apps. */
-export const resultsAppName = (learnerName: string, lang: 'en' | 'sw') =>
-  lang === 'sw' ? `Matokeo: ${firstName(learnerName)}` : `${firstName(learnerName)} results`
+/** The installed app's name, the same for every parent and in both languages. */
+export const PARENT_APP_NAME = 'STEMS Parent Portal'
 
 const ASK_AGAIN_MS = 7 * 24 * 3600_000
 

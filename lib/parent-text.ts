@@ -80,8 +80,8 @@ const en = {
   on: 'on',
   private: 'This page is private. Please keep the link to yourself.',
   install: {
-    title: (name: string) => `Keep ${name}'s results on your phone`,
-    body: 'Install this page as an app. Next time, just tap its icon. No need to look for the message.',
+    title: (app: string) => `Install ${app}`,
+    body: 'See the results with one tap on its icon. No need to look for the message.',
     button: 'Install app',
     later: 'Not now',
     close: 'Close',
@@ -163,8 +163,8 @@ const sw: ParentText = {
   on: 'kwa nambari',
   private: 'Ukurasa huu ni wa siri. Tafadhali usimpe mtu mwingine kiungo hiki.',
   install: {
-    title: (name) => `Weka matokeo ya ${name} kwenye simu yako`,
-    body: 'Sakinisha ukurasa huu kama app. Wakati mwingine, gusa tu ikoni yake. Hutahitaji kutafuta ujumbe.',
+    title: (app) => `Sakinisha ${app}`,
+    body: 'Utaona matokeo kwa kugusa ikoni yake tu. Hutahitaji kutafuta ujumbe.',
     button: 'Sakinisha app',
     later: 'Si sasa',
     close: 'Funga',

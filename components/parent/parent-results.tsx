@@ -231,7 +231,7 @@ export function ParentResults({ lang, link, exams, exam, detail, before, progres
           <p className="mt-1">{t.private}</p>
         </footer>
 
-        <InstallResults token={link.token} learnerName={learner.name} lang={lang} />
+        <InstallResults token={link.token} lang={lang} />
       </main>
     </div>
   )

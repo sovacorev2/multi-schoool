@@ -7,9 +7,9 @@ import { useEffect, useState } from 'react'
 import { Download, Smartphone } from 'lucide-react'
 import { askToInstall, phoneKind, useInstallPrompt, useIsInstalled, type Phone } from '@/components/install-app'
 import { PARENT_TEXT, type Language } from '@/lib/parent-text'
-import { firstName, offerInstall } from '@/lib/parent-portal'
+import { offerInstall, PARENT_APP_NAME } from '@/lib/parent-portal'
 
-export function InstallResults({ token, learnerName, lang }: { token: string; learnerName: string; lang: Language }) {
+export function InstallResults({ token, lang }: { token: string; lang: Language }) {
   const t = PARENT_TEXT[lang].install
   const prompt = useInstallPrompt()
   const inApp = useIsInstalled()
@@ -63,7 +63,7 @@ export function InstallResults({ token, learnerName, lang }: { token: string; le
           <div className="flex items-start gap-3">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-teal-700 text-white"><Smartphone className="h-6 w-6" aria-hidden="true" /></span>
             <div className="min-w-0">
-              <h2 id="install-title" className="break-words text-lg font-semibold leading-tight">{t.title(firstName(learnerName))}</h2>
+              <h2 id="install-title" className="break-words text-lg font-semibold leading-tight">{t.title(PARENT_APP_NAME)}</h2>
               <p className="mt-1 text-sm text-gray-700">{steps ? t.already : t.body}</p>
             </div>
           </div>

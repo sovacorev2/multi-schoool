@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { rankClass, usesPointsEntry } from '../lib/class-results.ts'
 import { smsResultsMessage, whatsappResultsMessage } from '../lib/results-message.ts'
 import { nationalExamWhatsAppMessage } from '../lib/national-exams.ts'
-import { fourDigits, isLinkToken, linkProblem, newestFirst, newLinkToken, offerInstall, resultsAppName } from '../lib/parent-portal.ts'
+import { fourDigits, isLinkToken, linkProblem, newestFirst, newLinkToken, offerInstall } from '../lib/parent-portal.ts'
 
 const learners = ['a', 'b', 'c', 'd'].map((id) => ({ id }))
 const subjects = [{ id: 'm' }, { id: 'e' }]
@@ -92,11 +92,6 @@ test('the install card: at once, a week after "Not now", and never after install
   assert.equal(offerInstall(String(now - 6 * day), now), false)
   assert.equal(offerInstall(String(now - 7 * day), now), true)
   assert.equal(offerInstall('installed', now), false)
-})
-
-test('each child is an app with their own name', () => {
-  assert.equal(resultsAppName(' Ann  Wanjiku', 'en'), 'Ann results')
-  assert.equal(resultsAppName('Ann Wanjiku', 'sw'), 'Matokeo: Ann')
 })
 
 test('parent pages are never stored on the phone or read by the browser', () => {
