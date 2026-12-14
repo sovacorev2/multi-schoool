@@ -6,6 +6,7 @@ export const metadata: Metadata = {
   description: 'A private page for parents.',
   robots: { index: false, follow: false, nocache: true },
   referrer: 'no-referrer',
+  appleWebApp: { capable: true, title: 'Exam results' },
 }
 
 // Parents may zoom in, unlike the marks pages.

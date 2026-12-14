@@ -5,6 +5,7 @@
 // in app/actions/parent-portal.ts; a parent must also know the last 4 digits
 // of the phone number the link was made for.
 
+import { cache } from 'react'
 import { cookies } from 'next/headers'
 import { createClient } from '@/lib/supabase/server'
 import { COOKIE_OPTIONS, createSignedValue, readSignedValue } from '@/lib/auth-cookies'
@@ -123,8 +124,11 @@ export interface ParentLink {
 
 export type LinkLookup = { ok: true; link: ParentLink } | { ok: false; problem: LinkProblem }
 
-/** The child behind a link, or why it may not be opened. Nothing here checks the 4 digits. */
-export async function findLink(token: unknown): Promise<LinkLookup> {
+/**
+ * The child behind a link, or why it may not be opened. Nothing here checks the
+ * 4 digits. Read once per page view (the page and its title both need it).
+ */
+export const findLink = cache(async (token: unknown): Promise<LinkLookup> => {
   if (!isLinkToken(token)) return { ok: false, problem: 'closed' }
   const supabase = await createClient()
   const { data, error } = await supabase
@@ -161,7 +165,7 @@ export async function findLink(token: unknown): Promise<LinkLookup> {
       },
     },
   }
-}
+})
 
 const COOKIE = 'parent_ok'
 

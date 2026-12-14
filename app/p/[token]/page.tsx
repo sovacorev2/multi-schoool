@@ -1,7 +1,8 @@
+import type { Metadata } from 'next'
 import { findLink, noteOpened, phoneIsKnown } from '@/lib/server/parent-links'
 import { examDetail, examNotes, examProgress, nationalResults, releasedExams } from '@/lib/server/parent-results'
 import { parentLanguage } from '@/lib/server/parent-language'
-import { MAX_WRONG_TRIES } from '@/lib/parent-portal'
+import { MAX_WRONG_TRIES, resultsAppName } from '@/lib/parent-portal'
 import { ParentMessage } from '@/components/parent/parent-message'
 import { PhoneCheck } from '@/components/parent/phone-check'
 import { ParentResults } from '@/components/parent/parent-results'
@@ -11,6 +12,14 @@ export const dynamic = 'force-dynamic'
 interface Props {
   params: Promise<{ token: string }>
   searchParams: Promise<{ exam?: string | string[] }>
+}
+
+/** The name an iPhone suggests for the icon. Only after the 4 digits, as it names the child. */
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { token } = await params
+  const found = (await phoneIsKnown(token)) ? await findLink(token) : null
+  if (!found?.ok) return {}
+  return { appleWebApp: { capable: true, title: resultsAppName(found.link.learner.name, await parentLanguage()) } }
 }
 
 export default async function ParentPage({ params, searchParams }: Props) {

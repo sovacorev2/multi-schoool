@@ -65,6 +65,12 @@ test('Kiswahili has every text English has, and none is left in English', () => 
   assert.match(PARENT_TEXT.en.wrongDigits(1), /1 try left/)
   assert.ok(!/left/.test(PARENT_TEXT.en.wrongDigits(9)))
   assert.deepEqual(LANGUAGES, ['en', 'sw'])
+  const enInstall = PARENT_TEXT.en.install, swInstall = PARENT_TEXT.sw.install
+  assert.deepEqual(Object.keys(swInstall).sort(), Object.keys(enInstall).sort())
+  for (const k of Object.keys(enInstall.steps)) {
+    assert.equal(swInstall.steps[k].length, enInstall.steps[k].length, k)
+    assert.ok(swInstall.steps[k].every((s, i) => s !== enInstall.steps[k][i]), k)
+  }
 })
 
 test("language: the parent's choice, then the phone's, then English", () => {

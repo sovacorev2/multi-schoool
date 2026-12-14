@@ -5,6 +5,7 @@ import { linkPath } from '@/lib/parent-portal'
 import type { Progress, SubjectScore } from '@/lib/parent-progress'
 import { PARENT_TEXT, type Language, type ParentText } from '@/lib/parent-text'
 import { headerColors, initials } from '@/lib/parent-visuals'
+import { InstallResults } from '@/components/parent/install-results'
 import { LanguageButton } from '@/components/parent/language-button'
 import { AverageTrend, LevelChip, LevelSummary, MarkBar, ScoreRing } from '@/components/parent/visuals'
 import type { ParentLink } from '@/lib/server/parent-links'
@@ -35,6 +36,8 @@ export function ParentResults({ lang, link, exams, exam, detail, before, progres
   const showChange = !!progress && Object.keys(progress.bySubject).length > 0
   return (
     <div lang={lang} className="min-h-screen bg-gray-50 pb-10 text-gray-900">
+      {/* With cookies, because the answer depends on the 4 digits. */}
+      <link rel="manifest" href={`${page}/manifest`} crossOrigin="use-credentials" />
       <header className="border-b" style={{ backgroundColor: header.background, color: header.text }}>
         <div className="mx-auto max-w-2xl space-y-4 px-4 pb-6 pt-4">
           <div className="flex items-center gap-3">
@@ -227,6 +230,8 @@ export function ParentResults({ lang, link, exams, exam, detail, before, progres
           <p>{t.questions}{school.phone ? <> {t.on} <a className="font-medium text-teal-800 underline" href={`tel:${school.phone.replace(/[^\d+]/g, '')}`}>{school.phone}</a></> : ''}.</p>
           <p className="mt-1">{t.private}</p>
         </footer>
+
+        <InstallResults token={link.token} learnerName={learner.name} lang={lang} />
       </main>
     </div>
   )

@@ -23,17 +23,17 @@ const subscribe = (changed: () => void) => {
   window.addEventListener('installprompt', changed)
   return () => window.removeEventListener('installprompt', changed)
 }
-const useInstallPrompt = () => useSyncExternalStore(subscribe, () => window.__installPrompt ?? null, () => null)
+export const useInstallPrompt = () => useSyncExternalStore(subscribe, () => window.__installPrompt ?? null, () => null)
 
 /** True only when the page is open inside the installed app. */
-const useIsInstalled = () =>
+export const useIsInstalled = () =>
   useSyncExternalStore(
     () => () => undefined,
     () => window.matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true,
     () => true, // hidden until the browser has answered
   )
 
-async function askToInstall(prompt: InstallPrompt): Promise<boolean> {
+export async function askToInstall(prompt: InstallPrompt): Promise<boolean> {
   // An offer can be used once only.
   window.__installPrompt = null
   window.dispatchEvent(new Event('installprompt'))
@@ -54,6 +54,7 @@ export function InstallApp() {
   const [dismissed, setDismissed] = useState(true)
 
   const admin = path.startsWith('/admin-portal')
+  // Parent pages are apps of their own: components/parent/install-results.tsx.
   const parent = path.startsWith('/p/')
   // ShuleTech's own pages are not a school's app.
   const school = currentSchool && (!codeInLink || codeInLink === currentSchool.code) ? currentSchool : null
@@ -103,9 +104,9 @@ export function InstallApp() {
   )
 }
 
-type Phone = 'iphone' | 'in-app' | 'android' | 'computer'
+export type Phone = 'iphone' | 'in-app' | 'android' | 'computer'
 
-function phoneKind(): Phone {
+export function phoneKind(): Phone {
   const ua = navigator.userAgent
   if (/iPhone|iPad|iPod/.test(ua)) return 'iphone'
   // Opened inside Facebook, Instagram and similar: nothing can be installed from there.

@@ -76,6 +76,25 @@ export function cleanNote(typed: unknown): string | null {
   return [...text].length <= NOTE_MAX_LENGTH ? text : null
 }
 
+/** The first word of a name. */
+export const firstName = (name: string) => name.trim().split(/\s+/)[0]
+
+/** Under the icon on the parent's phone. It names the child, because brothers and sisters are separate apps. */
+export const resultsAppName = (learnerName: string, lang: 'en' | 'sw') =>
+  lang === 'sw' ? `Matokeo: ${firstName(learnerName)}` : `${firstName(learnerName)} results`
+
+const ASK_AGAIN_MS = 7 * 24 * 3600_000
+
+/**
+ * Show the install card without being asked? `saved` is what this phone
+ * remembers: 'installed', the time of "Not now", or nothing yet.
+ */
+export function offerInstall(saved: string | null, now: number): boolean {
+  if (saved === 'installed') return false
+  const later = Number(saved)
+  return !later || now - later >= ASK_AGAIN_MS
+}
+
 /** Has the parent's page been opened since the exam was released? */
 export function openedSince(lastOpenedAt: string | null, releasedAt: string): boolean {
   return !!lastOpenedAt && new Date(lastOpenedAt).getTime() >= new Date(releasedAt).getTime()

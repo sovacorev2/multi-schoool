@@ -79,6 +79,22 @@ const en = {
   questions: 'Questions about these results? Please contact the school',
   on: 'on',
   private: 'This page is private. Please keep the link to yourself.',
+  install: {
+    title: (name: string) => `Keep ${name}'s results on your phone`,
+    body: 'Install this page as an app. Next time, just tap its icon. No need to look for the message.',
+    button: 'Install app',
+    later: 'Not now',
+    close: 'Close',
+    already: 'Follow these steps. If you have already done it, look for the icon among your apps.',
+    steps: {
+      iphone: ['Open this page in Safari.', 'Tap the Share button (a square with an arrow).', 'Tap "Add to Home Screen", then "Add".'],
+      'in-app': ['This page is open inside another app.', 'Tap the three dots at the top and choose "Open in Chrome".', 'Then tap "Install app" again.'],
+      android: ['Open this page in Chrome.', 'Tap the three dots at the top right.', 'Tap "Add to Home screen" or "Install app", then "Install".'],
+      computer: ['Open this page in Chrome or Edge.', 'Click the three dots at the top right.', 'Choose "Install" (in Chrome it is under "Cast, save and share").'],
+    },
+    iphoneDigits: 'The app will ask for the 4 digits one more time.',
+    redmi: 'Redmi, Xiaomi or Poco with no icon? Open Settings, Apps, Manage apps, Chrome, Other permissions. Allow "Home screen shortcuts" and try again.',
+  },
 }
 
 export type ParentText = typeof en
@@ -146,6 +162,22 @@ const sw: ParentText = {
   questions: 'Una swali kuhusu matokeo haya? Tafadhali wasiliana na shule',
   on: 'kwa nambari',
   private: 'Ukurasa huu ni wa siri. Tafadhali usimpe mtu mwingine kiungo hiki.',
+  install: {
+    title: (name) => `Weka matokeo ya ${name} kwenye simu yako`,
+    body: 'Sakinisha ukurasa huu kama app. Wakati mwingine, gusa tu ikoni yake. Hutahitaji kutafuta ujumbe.',
+    button: 'Sakinisha app',
+    later: 'Si sasa',
+    close: 'Funga',
+    already: 'Fuata hatua hizi. Kama umeshafanya hivyo, tafuta ikoni kati ya app zako.',
+    steps: {
+      iphone: ['Fungua ukurasa huu kwenye Safari.', 'Gusa kitufe cha Share (mraba wenye mshale).', 'Gusa "Add to Home Screen", kisha "Add".'],
+      'in-app': ['Ukurasa huu umefunguliwa ndani ya app nyingine.', 'Gusa nukta tatu juu, kisha uchague "Open in Chrome".', 'Kisha gusa "Sakinisha app" tena.'],
+      android: ['Fungua ukurasa huu kwenye Chrome.', 'Gusa nukta tatu upande wa juu kulia.', 'Gusa "Add to Home screen" au "Install app", kisha "Install".'],
+      computer: ['Fungua ukurasa huu kwenye Chrome au Edge.', 'Bofya nukta tatu upande wa juu kulia.', 'Chagua "Install" (kwenye Chrome iko chini ya "Cast, save and share").'],
+    },
+    iphoneDigits: 'App itauliza tarakimu 4 mara moja zaidi.',
+    redmi: 'Redmi, Xiaomi au Poco na ikoni haionekani? Fungua Settings, Apps, Manage apps, Chrome, Other permissions. Ruhusu "Home screen shortcuts" kisha ujaribu tena.',
+  },
 }
 
 export const PARENT_TEXT: Record<Language, ParentText> = { en, sw }

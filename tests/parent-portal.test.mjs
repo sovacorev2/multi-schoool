@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { rankClass, usesPointsEntry } from '../lib/class-results.ts'
 import { smsResultsMessage, whatsappResultsMessage } from '../lib/results-message.ts'
 import { nationalExamWhatsAppMessage } from '../lib/national-exams.ts'
-import { fourDigits, isLinkToken, linkProblem, newestFirst, newLinkToken } from '../lib/parent-portal.ts'
+import { fourDigits, isLinkToken, linkProblem, newestFirst, newLinkToken, offerInstall, resultsAppName } from '../lib/parent-portal.ts'
 
 const learners = ['a', 'b', 'c', 'd'].map((id) => ({ id }))
 const subjects = [{ id: 'm' }, { id: 'e' }]
@@ -83,6 +83,20 @@ test('exams are listed newest first', () => {
   const e = (year, term, order) => ({ year, term, order, exam: 'X' })
   assert.deepEqual(newestFirst([e(2026, 'Term 1', 3), e(2026, 'Term 3', 1), e(2025, 'Term 3', 3), e(2026, 'Term 3', 2)]).map((x) => [x.year, x.term, x.order]),
     [[2026, 'Term 3', 2], [2026, 'Term 3', 1], [2026, 'Term 1', 3], [2025, 'Term 3', 3]])
+})
+
+test('the install card: at once, a week after "Not now", and never after installing', () => {
+  const now = Date.UTC(2026, 11, 14), day = 24 * 3600_000
+  assert.equal(offerInstall(null, now), true)
+  assert.equal(offerInstall('rubbish', now), true)
+  assert.equal(offerInstall(String(now - 6 * day), now), false)
+  assert.equal(offerInstall(String(now - 7 * day), now), true)
+  assert.equal(offerInstall('installed', now), false)
+})
+
+test('each child is an app with their own name', () => {
+  assert.equal(resultsAppName(' Ann  Wanjiku', 'en'), 'Ann results')
+  assert.equal(resultsAppName('Ann Wanjiku', 'sw'), 'Matokeo: Ann')
 })
 
 test('parent pages are never stored on the phone or read by the browser', () => {
